@@ -1,9 +1,10 @@
 // Command nixlore turns the issues and pull requests of a GitHub repository
 // into the messages of a mailing list, for public-inbox to archive.
 //
-//	nixlore fetch   asks GitHub for threads and stores the answers in a spool
-//	nixlore mail    converts spooled threads into a Maildir of messages
-//	nixlore serve   serves pages about the threads, in front of public-inbox
+//	nixlore fetch     asks GitHub for threads and stores the answers in a spool
+//	nixlore mail      converts spooled threads into a Maildir of messages
+//	nixlore serve     serves pages about the threads, in front of public-inbox
+//	nixlore sendmail  posts a mail reply to GitHub as a comment or review
 //
 // Fetching and converting are separate so the archive can be converted
 // again without fetching again, and so each can be run by hand on a few
@@ -34,6 +35,7 @@ commands:
   fetch     fetch threads from GitHub into a spool
   mail      convert spooled threads into a Maildir
   serve     serve the pages of the archive, in front of public-inbox
+  sendmail  post a mail reply to GitHub, as a mail client's sendmail
   version   print the version
 
 Run "nixlore <command> -h" for the flags of a command.
@@ -45,9 +47,10 @@ type command func(args []string) error
 
 func main() {
 	commands := map[string]command{
-		"fetch": runFetch,
-		"mail":  runMail,
-		"serve": runServe,
+		"fetch":    runFetch,
+		"mail":     runMail,
+		"serve":    runServe,
+		"sendmail": runSendmail,
 		"version": func([]string) error {
 			fmt.Println(version, build)
 			return nil

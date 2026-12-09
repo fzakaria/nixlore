@@ -99,21 +99,31 @@ mail, and tree-wide series are posted as a cover letter plus a git URL.
 
 ## Writing back
 
-Not built. Two shapes are possible.
+The archive takes no mail. A reply travels the other way: `nixlore
+sendmail` stands in for `sendmail` in mutt or `git send-email`, on the
+writer's own machine. The command reads `In-Reply-To`, parses the
+Message-ID back into the GitHub object, and posts with the writer's own
+token.
 
-A client-side shim is the small one: `nixlore sendmail` as the `sendmail`
-of mutt or `git send-email`. The shim reads `In-Reply-To`, parses the
-Message-ID back into a GitHub object, and posts with the user's own token:
-a reply to a thread becomes a comment, a reply to a comment on the diff
-joins that review thread, and a reply ending in `Reviewed-by:` becomes an
-approving review. No server holds anyone's credentials.
+| Reply                      | On GitHub                            |
+| -------------------------- | ------------------------------------ |
+| anywhere in a thread       | comment on the issue or pull request |
+| to a comment on the diff   | reply in that review thread          |
+| with a `Reviewed-by:` line | approving review                     |
 
-Server-side reply-by-mail is the large one. The server would need inbound
-SMTP with DKIM and DMARC checks to know who sent a message, a GitHub token
-per sender obtained through OAuth, and approval of the OAuth app by the
-NixOS organization before the token could comment there. Posting as a bot
-on behalf of a sender avoids the tokens and loses attribution, which is the
-point of a review.
+The signature is dropped and quoted lines stay, since `>` is a quote in
+Markdown too. The comment shows up in the archive with the next sync, as
+written by the account that owns the token. No server ever holds anyone's
+credentials. GitHub's API only accepts a reply to the first comment of
+a review thread, so a reply to a later one is refused with GitHub's error.
+
+Server-side reply-by-mail, where a mail sent to the list address becomes a
+comment, is not built and may not be worth building. The server would need
+inbound SMTP with DKIM and DMARC checks to know who sent a message, a
+GitHub token per sender obtained through OAuth, and approval of the OAuth
+app by the NixOS organization before a token could comment there. Posting
+as a bot on behalf of a sender avoids the tokens and loses the attribution
+a review exists for.
 
 ## Open
 

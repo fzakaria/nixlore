@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#reading-it">Reading it</a> ·
+  <a href="#replying">Replying</a> ·
   <a href="#how-github-becomes-mail">How GitHub becomes mail</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#running-it">Running it</a> ·
@@ -62,6 +63,21 @@ $ public-inbox-clone https://nixlore.exe.xyz/nixpkgs/
 
 Stock public-inbox pages stay reachable under `/lore/`.
 
+## Replying
+
+The archive takes no mail, but a reply can still leave your mail client as
+a GitHub comment. `nixlore sendmail` stands in for `sendmail`, reads which
+message you replied to, and posts with your own token:
+
+```console
+$ export GITHUB_TOKEN=$(gh auth token)
+$ NIXLORE_DRY_RUN=1 nixlore sendmail < reply.eml   # show, post nothing
+$ mutt -e 'set sendmail="nixlore sendmail"' -f ~/mail/hello
+```
+
+A reply to a comment on the diff joins that review thread. A reply with a
+`Reviewed-by:` line becomes an approving review.
+
 ## How GitHub becomes mail
 
 | On GitHub                | In the archive                                             |
@@ -95,7 +111,7 @@ the stored JSON and the archived patches, and passes every request a program
 makes to public-inbox.
 
 [docs/design.md](docs/design.md) covers the mapping, addresses and privacy,
-large patches, and what a write path would take.
+large patches, and the write path.
 
 ## Running it
 
@@ -124,8 +140,8 @@ $ nix fmt
 
 ## Status
 
-The archive is read-only and the public instance holds a slice of nixpkgs
-history, not all 600,000 threads. Maintainers' queues and package health
+The instance holds a slice of nixpkgs history, not all 600,000 threads, and
+`nixlore sendmail` has only been run against a stand-in for GitHub's API. Maintainers' queues and package health
 are better served by [Maintainer Mode], which each pull request page links
 to.
 
