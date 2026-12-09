@@ -1,0 +1,285 @@
+// Package patch turns a commit into the text of a patch mail by asking git.
+//
+// GitHub's API describes a pull request's commits but not their diffs, and
+// asking GitHub for one patch per request does not scale to a repository
+// with half a million pull requests. A local clone that holds
+// refs/pull/N/head has every commit the archive needs.
+package patch
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/mail"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	// ErrMissing says the repository does not hold the commit.
+	ErrMissing = errors.New("commit is not in the repository")
+
+	// ErrMerge says the commit is a merge, which has no patch of its own.
+	ErrMerge = errors.New("commit is a merge")
+)
+
+const (
+	// DefaultMaxBytes is the size past which a patch loses its hunks. A
+	// lockfile update or a treewide change can be megabytes, and a list
+	// that carried them whole would spend most of its disk on them.
+	DefaultMaxBytes = 256 * 1024
+
+	// subjectPrefix is what git format-patch puts before a subject.
+	subjectPrefix = "[PATCH] "
+
+	// diffHeaderPrefix starts the line that names the file of a diff.
+	diffHeaderPrefix = "diff --git a/"
+
+	// diffHeaderSeparator sits between the old and the new name in that line.
+	diffHeaderSeparator = " b/"
+
+	// mboxSeparatorPrefix starts the first line of format-patch output,
+	// which is an mbox separator and not a header.
+	mboxSeparatorPrefix = "From "
+
+	// fieldsOfSingleParent is how many IDs "git rev-list --parents" prints
+	// for a commit with one parent: the commit and the parent. A merge
+	// prints more.
+	fieldsOfSingleParent = 2
+
+	// truncationNotice replaces the hunks of a patch over the size limit.
+	truncationNotice = "[nixlore: this patch is %d bytes, so its hunks are left out. The file headers below are complete.]\n\n"
+)
+
+// Author is the author of a commit as git records it.
+type Author struct {
+	Name  string
+	Email string
+}
+
+// Patch is one commit in the form of a patch mail.
+type Patch struct {
+	OID     string
+	Author  Author
+	Date    time.Time
+	Subject string
+
+	// Body is everything after the subject: the rest of the commit
+	// message, the diffstat and the diff.
+	Body string
+
+	// Paths are the files the diff touches, in the order of the diff.
+	Paths []string
+
+	// Truncated says the diff was over the size limit and Body holds
+	// its file headers without their hunks.
+	Truncated bool
+}
+
+// Git reads patches from a git repository.
+type Git struct {
+	// Dir is the repository, bare or not.
+	Dir string
+
+	// MaxBytes is the size past which a patch loses its hunks. Zero
+	// means DefaultMaxBytes.
+	MaxBytes int
+}
+
+// run runs git in the repository and returns what it wrote to stdout.
+func (g Git) run(args ...string) ([]byte, error) {
+	command := exec.Command("git", append([]string{"-C", g.Dir}, args...)...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return output, nil
+}
+
+// Has says whether the repository holds the commit.
+func (g Git) Has(oid string) bool {
+	_, err := g.run("cat-file", "-e", oid+"^{commit}")
+	return err == nil
+}
+
+// FetchPulls fetches the heads of pull requests from the remote in one
+// round trip, so the commits of those pull requests are in the repository
+// afterwards. A pull request whose head the remote no longer has makes the
+// whole fetch fail, so on failure each head is fetched alone and the
+// errors of those that still fail are returned together.
+func (g Git) FetchPulls(remote string, numbers []int) error {
+	if len(numbers) == 0 {
+		return nil
+	}
+	arguments := []string{"fetch", "--quiet", "--no-tags", remote}
+	for _, number := range numbers {
+		arguments = append(arguments, pullRefspec(number))
+	}
+	if _, err := g.run(arguments...); err == nil || len(numbers) == 1 {
+		return err
+	}
+
+	// One bad head spoiled the batch. Fetch the heads one at a time.
+	var failures []error
+	for _, number := range numbers {
+		if _, err := g.run("fetch", "--quiet", "--no-tags", remote, pullRefspec(number)); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// pullRefspec is the refspec that copies the head of a pull request under
+// the same name GitHub gives it.
+func pullRefspec(number int) string {
+	ref := "refs/pull/" + strconv.Itoa(number) + "/head"
+	return "+" + ref + ":" + ref
+}
+
+// Patch returns the commit as a patch. It returns ErrMissing for a commit
+// the repository does not hold and ErrMerge for a merge commit.
+func (g Git) Patch(oid string) (*Patch, error) {
+	if !g.Has(oid) {
+		return nil, fmt.Errorf("%s: %w", oid, ErrMissing)
+	}
+
+	// A merge is told apart by its parents. format-patch would skip the
+	// merge and write the patch of the commit before it instead.
+	parents, err := g.run("rev-list", "--parents", "--max-count=1", oid)
+	if err != nil {
+		return nil, err
+	}
+	if len(strings.Fields(string(parents))) > fieldsOfSingleParent {
+		return nil, fmt.Errorf("%s: %w", oid, ErrMerge)
+	}
+
+	// format-patch writes the commit as one mail.
+	output, err := g.run("format-patch", "-1", "--stdout", "--no-signature", "--no-renames", oid)
+	if err != nil {
+		return nil, err
+	}
+
+	// The first line is an mbox separator. The rest parses as a mail.
+	if bytes.HasPrefix(output, []byte(mboxSeparatorPrefix)) {
+		_, output, _ = bytes.Cut(output, []byte("\n"))
+	}
+	message, err := mail.ReadMessage(bytes.NewReader(output))
+	if err != nil {
+		return nil, fmt.Errorf("%s: parse format-patch output: %w", oid, err)
+	}
+	body, err := io.ReadAll(message.Body)
+	if err != nil {
+		return nil, fmt.Errorf("%s: read format-patch output: %w", oid, err)
+	}
+
+	found := &Patch{OID: oid}
+	found.Subject = strings.TrimPrefix(decodeHeader(message.Header.Get("Subject")), subjectPrefix)
+	found.Paths = paths(string(body))
+	found.Body = limit(string(body), g.maxBytes())
+	found.Truncated = len(body) > g.maxBytes()
+
+	// A date git cannot be parsed back from is left zero; the converter
+	// dates a patch by its pull request anyway.
+	if date, err := message.Header.Date(); err == nil {
+		found.Date = date
+	}
+
+	// A commit whose author line does not parse keeps the raw text as a name.
+	from := message.Header.Get("From")
+	address, err := mail.ParseAddress(from)
+	if err != nil {
+		found.Author = Author{Name: decodeHeader(from)}
+		return found, nil
+	}
+	found.Author = Author{Name: address.Name, Email: address.Address}
+	return found, nil
+}
+
+// maxBytes is the size limit in force.
+func (g Git) maxBytes() int {
+	if g.MaxBytes > 0 {
+		return g.MaxBytes
+	}
+	return DefaultMaxBytes
+}
+
+// decodeHeader decodes the RFC 2047 encoded words of a header value, and
+// returns the value unchanged when it does not decode.
+func decodeHeader(value string) string {
+	decoded, err := new(mime.WordDecoder).DecodeHeader(value)
+	if err != nil {
+		return value
+	}
+	return decoded
+}
+
+// paths lists the files a diff touches, from its "diff --git" lines.
+func paths(body string) []string {
+	var found []string
+	for line := range strings.SplitSeq(body, "\n") {
+		path, ok := diffPath(line)
+		if !ok {
+			continue
+		}
+		found = append(found, path)
+	}
+	return found
+}
+
+// diffPath returns the file a "diff --git a/x b/x" line names. A name git
+// had to quote, because it holds unusual bytes, is not recognized.
+func diffPath(line string) (string, bool) {
+	if !strings.HasPrefix(line, diffHeaderPrefix) {
+		return "", false
+	}
+	separator := strings.LastIndex(line, diffHeaderSeparator)
+	if separator < 0 {
+		return "", false
+	}
+	return line[separator+len(diffHeaderSeparator):], true
+}
+
+// limit returns the body unchanged when it fits in max bytes. Otherwise it
+// keeps the commit message and the diffstat, then one header line per
+// file, and leaves out the hunks. The file headers are what public-inbox
+// indexes for a search by file name, so an oversized patch is still found.
+func limit(body string, max int) string {
+	if len(body) <= max {
+		return body
+	}
+
+	// Everything before the first file header is message and diffstat.
+	start := strings.Index(body, "\n"+diffHeaderPrefix)
+	if start < 0 {
+		return body[:max]
+	}
+	var kept strings.Builder
+	kept.WriteString(body[:start+1])
+	fmt.Fprintf(&kept, truncationNotice, len(body))
+
+	// File headers are added while they fit. A treewide change can have
+	// more of them than the limit holds.
+	for line := range strings.SplitSeq(body[start+1:], "\n") {
+		if !strings.HasPrefix(line, diffHeaderPrefix) {
+			continue
+		}
+		if kept.Len()+len(line)+1 > max {
+			break
+		}
+		kept.WriteString(line)
+		kept.WriteString("\n")
+	}
+
+	// The message and diffstat alone can exceed the limit.
+	result := kept.String()
+	if len(result) > max {
+		return result[:max]
+	}
+	return result
+}
