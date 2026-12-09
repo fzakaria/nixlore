@@ -15,6 +15,7 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#running-it">Running it</a> ·
   <a href="#development">Development</a> ·
+  <a href="#prior-art">Prior art</a> ·
   <a href="docs/design.md">Design</a>
 </p>
 
@@ -126,8 +127,9 @@ $ nix run .#dev
 
 To put it on a server, `nix run .#deploy -- <ssh host> <public url>` copies
 the bundle and its closure into the machine's `/nix/store` and installs
-three systemd units. The machine needs no Nix. A GitHub token in
-`/etc/nixlore/github.env` turns on the ten-minute sync.
+four systemd units. The machine needs no Nix. A GitHub token in
+`/etc/nixlore/github.env` turns on the sync, which runs every minute and
+fetches only the threads that changed.
 
 ## Development
 
@@ -137,6 +139,21 @@ $ go test ./...
 $ nix flake check -L   # Go tests, plus a real public-inbox filled and queried
 $ nix fmt
 ```
+
+## Prior art
+
+Putting GitHub activity into mail is not a new idea. Leah Neukirchen has run
+[void-packages through public-inbox][voidlinux-github] since 2019, with
+[gh-mailinglist-notifications] turning webhook deliveries into mail.
+[hubmail] exports issues and pull requests as mail through the API, and
+[issue2mbox] and [gien] do the same for issues. [GitGitGadget] and
+[pull-request-mailer] go the other way and send a pull request to a real
+list for review.
+
+nixlore polls the API, so it needs no webhook or admin rights and can go
+back through history. Each commit is its own patch message with review
+comments threaded under the patch that touches the file, and Message-IDs
+parse back into GitHub objects, which is what makes replying work.
 
 ## Status
 
@@ -151,6 +168,13 @@ Not affiliated with NixOS or GitHub.
 [public-inbox]: https://public-inbox.org/README.html
 [lore.kernel.org]: https://lore.kernel.org
 [Maintainer Mode]: https://maintainermode.org
+[voidlinux-github]: https://inbox.vuxu.org/voidlinux-github/
+[gh-mailinglist-notifications]: https://github.com/leahneukirchen/gh-mailinglist-notifications
+[hubmail]: https://github.com/psvenk/hubmail
+[issue2mbox]: https://github.com/abbbi/issue2mbox
+[gien]: https://pypi.org/project/gien/
+[GitGitGadget]: https://gitgitgadget.github.io/
+[pull-request-mailer]: https://github.com/google/pull-request-mailer
 
 ---
 
