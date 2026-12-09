@@ -182,3 +182,68 @@ func TestFetchPulls(t *testing.T) {
 		t.Error("the commit of pull request 7 did not arrive")
 	}
 }
+
+// newBloblessClone makes a repository that is a blobless partial clone of
+// a remote, the way the archive's server keeps nixpkgs: the remote is
+// the promisor "origin", and nothing has been fetched yet.
+func newBloblessClone(t *testing.T, remote *repository) *repository {
+	t.Helper()
+
+	// A remote has to allow what a partial clone asks of it.
+	remote.git("config", "uploadpack.allowFilter", "true")
+	remote.git("config", "uploadpack.allowAnySHA1InWant", "true")
+
+	local := newRepository(t)
+	local.git("remote", "add", "origin", "file://"+remote.dir)
+	local.git("config", "remote.origin.promisor", "true")
+	local.git("config", "remote.origin.partialclonefilter", "blob:none")
+	return local
+}
+
+// TestHasDoesNotFetch checks that asking a partial clone whether it holds
+// a commit does not make git fetch the commit. git fetches a missing
+// object of a partial clone on demand, without telling the remote what
+// the clone already has, so one question about one commit of nixpkgs
+// would download all of nixpkgs. The remote here holds a commit the
+// clone never fetched.
+func TestHasDoesNotFetch(t *testing.T) {
+	remote := newRepository(t)
+	oid := remote.commit("a pull request", map[string]string{"a": "a\n"})
+	local := newBloblessClone(t, remote)
+	source := Git{Dir: local.dir}
+
+	if source.Has(oid) {
+		t.Error("Has fetched a commit the repository did not hold")
+	}
+	if _, err := source.Patch(oid); !errors.Is(err, ErrMissing) {
+		t.Errorf("Patch of a commit that was never fetched: err = %v, want ErrMissing", err)
+	}
+}
+
+// TestPatchInBloblessClone checks that a patch can be made in a partial
+// clone that holds the commit and none of its files: git fetches the
+// files the patch needs when the patch is made. The head of a pull
+// request is fetched from the promisor remote first.
+func TestPatchInBloblessClone(t *testing.T) {
+	remote := newRepository(t)
+	remote.commit("the base", map[string]string{"a": "one\n"})
+	oid := remote.commit("a pull request", map[string]string{"a": "two\n"})
+	remote.git("update-ref", "refs/pull/7/head", oid)
+	local := newBloblessClone(t, remote)
+	source := Git{Dir: local.dir}
+
+	if err := source.FetchPulls("origin", []int{7}); err != nil {
+		t.Fatal(err)
+	}
+	if missing := local.git("rev-list", "--objects", "--missing=print", oid); !strings.Contains(missing, "?") {
+		t.Fatal("the fetch brought the files too, so the clone is not blobless")
+	}
+
+	found, err := source.Patch(oid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(found.Body, "-one\n+two\n") {
+		t.Errorf("patch body = %q", found.Body)
+	}
+}

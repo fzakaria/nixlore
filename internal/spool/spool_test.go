@@ -70,3 +70,21 @@ func TestWatermark(t *testing.T) {
 		t.Errorf("watermark = %v, set = %v, err = %v", got, ok, err)
 	}
 }
+
+// TestHas checks that the spool says which threads it holds without
+// reading them. It stores one thread and asks about two numbers.
+func TestHas(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(4242, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !store.Has(4242) {
+		t.Error("the spool does not have the thread it was given")
+	}
+	if store.Has(4243) {
+		t.Error("the spool has a thread it was never given")
+	}
+}

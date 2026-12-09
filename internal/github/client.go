@@ -4,6 +4,7 @@ package github
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,10 +37,10 @@ const (
 	// attempt waits twice as long as the one before.
 	retryDelay = 2 * time.Second
 
-	// rateReserve is the number of points of GitHub's hourly budget the
-	// client leaves unspent. At or below the reserve it waits for the
+	// DefaultReserve is the number of points of GitHub's hourly budget
+	// a client leaves unspent. At or below the reserve it waits for the
 	// budget to reset, so the token stays usable for its owner.
-	rateReserve = 100
+	DefaultReserve = 100
 
 	// errorBodyLimit is how much of an error response is quoted.
 	errorBodyLimit = 200
@@ -65,6 +66,12 @@ type Client struct {
 
 	// HTTP is the client requests go through. Nil means the default.
 	HTTP *http.Client
+
+	// Reserve is the number of points of the hourly budget the client
+	// leaves unspent. Zero means DefaultReserve. A long backfill keeps
+	// a larger reserve, so the sync that shares its token always has
+	// points to spend.
+	Reserve int
 
 	// sleep waits, or returns early when the context ends. Tests replace
 	// sleep so that a retry takes no time.
@@ -215,7 +222,11 @@ func (c *Client) attempt(ctx context.Context, query string, variables map[string
 	if err := json.Unmarshal(answer.Data, &budget); err != nil || budget.RateLimit == nil {
 		return nil
 	}
-	if budget.RateLimit.Remaining > rateReserve {
+	reserve := c.Reserve
+	if reserve == 0 {
+		reserve = DefaultReserve
+	}
+	if budget.RateLimit.Remaining > reserve {
 		return nil
 	}
 	return c.wait(ctx, time.Until(budget.RateLimit.ResetAt))
@@ -327,26 +338,38 @@ func (c *Client) Thread(ctx context.Context, owner, repo string, number int) (js
 	return json.Marshal(fields)
 }
 
-// UpdatedSince lists the numbers of the issues and pull requests updated
+// Update is one thread GitHub lists as updated, and when.
+type Update struct {
+	Number    int
+	UpdatedAt time.Time
+}
+
+// UpdatedSince lists the updates of the issues and pull requests updated
 // at or after an instant, in ascending order.
-func (c *Client) UpdatedSince(ctx context.Context, owner, repo string, since time.Time) ([]int, error) {
-	var numbers []int
+func (c *Client) UpdatedSince(ctx context.Context, owner, repo string, since time.Time) ([]Update, error) {
+	var updates []Update
 	for _, connection := range []string{issuesConnection, pullRequestsConnection} {
 		found, err := c.updatedIn(ctx, connection, owner, repo, since)
 		if err != nil {
 			return nil, fmt.Errorf("list updated %s: %w", connection, err)
 		}
-		numbers = append(numbers, found...)
+		updates = append(updates, found...)
 	}
-	slices.Sort(numbers)
-	return slices.Compact(numbers), nil
+
+	// A number is listed once, by number.
+	slices.SortFunc(updates, func(a, b Update) int {
+		return cmp.Compare(a.Number, b.Number)
+	})
+	return slices.CompactFunc(updates, func(a, b Update) bool {
+		return a.Number == b.Number
+	}), nil
 }
 
 // updatedIn walks one connection from the most recently updated thread
 // back to the first thread older than the instant.
-func (c *Client) updatedIn(ctx context.Context, connection, owner, repo string, since time.Time) ([]int, error) {
+func (c *Client) updatedIn(ctx context.Context, connection, owner, repo string, since time.Time) ([]Update, error) {
 	query := strings.Replace(updatedQuery, connectionPlaceholder, connection, 1)
-	var numbers []int
+	var updates []Update
 	var cursor any
 	for {
 		var answer struct {
@@ -370,12 +393,12 @@ func (c *Client) updatedIn(ctx context.Context, connection, owner, repo string, 
 		page := answer.Repository.Threads
 		for _, node := range page.Nodes {
 			if node.UpdatedAt.Before(since) {
-				return numbers, nil
+				return updates, nil
 			}
-			numbers = append(numbers, node.Number)
+			updates = append(updates, Update{Number: node.Number, UpdatedAt: node.UpdatedAt})
 		}
 		if !page.PageInfo.HasNextPage {
-			return numbers, nil
+			return updates, nil
 		}
 		cursor = page.PageInfo.EndCursor
 	}

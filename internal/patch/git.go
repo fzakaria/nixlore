@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"net/mail"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -90,9 +91,41 @@ type Git struct {
 	MaxBytes int
 }
 
-// run runs git in the repository and returns what it wrote to stdout.
+// lazyFetch says whether a git command may fetch an object the repository
+// lacks from a promisor remote.
+//
+// The repository may be a partial clone without file contents. git then
+// fetches a missing object on demand, and for that fetch tells the remote
+// nothing of what the repository already holds. For a file that is the
+// file alone. For a commit it is the commit with all of its history, which
+// for nixpkgs is seven million objects, so only the command that needs
+// file contents may fetch on demand.
+type lazyFetch int
+
+const (
+	// lazyFetchOff makes a missing object an error.
+	lazyFetchOff lazyFetch = iota
+
+	// lazyFetchFiles lets git fetch the file contents a patch needs.
+	lazyFetchFiles
+)
+
+// noLazyFetchSetting is the environment setting that stops git from
+// fetching missing objects on demand.
+const noLazyFetchSetting = "GIT_NO_LAZY_FETCH=1"
+
+// run runs git in the repository, with no fetching on demand, and returns
+// what git wrote to stdout.
 func (g Git) run(args ...string) ([]byte, error) {
+	return g.runWith(lazyFetchOff, args...)
+}
+
+// runWith runs git in the repository and returns what git wrote to stdout.
+func (g Git) runWith(lazy lazyFetch, args ...string) ([]byte, error) {
 	command := exec.Command("git", append([]string{"-C", g.Dir}, args...)...)
+	if lazy == lazyFetchOff {
+		command.Env = append(os.Environ(), noLazyFetchSetting)
+	}
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := command.Output()
@@ -159,8 +192,10 @@ func (g Git) Patch(oid string) (*Patch, error) {
 		return nil, fmt.Errorf("%s: %w", oid, ErrMerge)
 	}
 
-	// format-patch writes the commit as one mail.
-	output, err := g.run("format-patch", "-1", "--stdout", "--no-signature", "--no-renames", oid)
+	// format-patch writes the commit as one mail. The commit and its
+	// parent are in the repository, so all git can lack is the content
+	// of the files the commit changes.
+	output, err := g.runWith(lazyFetchFiles, "format-patch", "-1", "--stdout", "--no-signature", "--no-renames", oid)
 	if err != nil {
 		return nil, err
 	}

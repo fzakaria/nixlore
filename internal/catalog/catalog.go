@@ -170,6 +170,16 @@ func (c *Catalog) Get(number int) (Entry, bool) {
 	return entry, ok
 }
 
+// Current says whether the catalog holds a thread as GitHub last saw it
+// change: at the given instant, or later. A sync skips such a thread.
+func (c *Catalog) Current(number int, updatedAt time.Time) bool {
+	held, ok := c.Get(number)
+	if !ok {
+		return false
+	}
+	return !held.UpdatedAt.Before(updatedAt)
+}
+
 // Count is the number of threads that pass the filter.
 func (c *Catalog) Count(filter Filter) int {
 	count := 0

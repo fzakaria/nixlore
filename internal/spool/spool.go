@@ -85,6 +85,12 @@ func (s *Spool) Put(number int, raw []byte) error {
 	return writeAtomically(path, raw)
 }
 
+// Has says whether the spool holds a thread.
+func (s *Spool) Has(number int) bool {
+	_, err := os.Stat(s.threadPath(number))
+	return err == nil
+}
+
 // Get returns the JSON of a thread, or ErrAbsent.
 func (s *Spool) Get(number int) ([]byte, error) {
 	raw, err := os.ReadFile(s.threadPath(number))

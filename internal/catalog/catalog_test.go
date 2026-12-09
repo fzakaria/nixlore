@@ -102,3 +102,31 @@ func TestLoadMissing(t *testing.T) {
 		t.Errorf("an absent catalog holds %d threads", loaded.Len())
 	}
 }
+
+// TestCurrent checks which threads a sync may skip: a thread the catalog
+// holds at the listed instant or a later one. A thread the catalog lacks,
+// or holds from before the listed instant, has to be fetched. It loads a
+// catalog with one entry and asks about three instants.
+func TestCurrent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	if err := Append(path, entry(7, thread.KindIssue, 5)); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	day := func(day int) time.Time {
+		return time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC)
+	}
+	if !loaded.Current(7, day(5)) || !loaded.Current(7, day(4)) {
+		t.Error("a thread held at the listed instant or later is not current")
+	}
+	if loaded.Current(7, day(6)) {
+		t.Error("a thread that changed after the catalog saw it is current")
+	}
+	if loaded.Current(8, day(1)) {
+		t.Error("a thread the catalog lacks is current")
+	}
+}

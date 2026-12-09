@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"time"
 
 	"github.com/fzakaria/nixlore/internal/catalog"
@@ -27,6 +29,11 @@ const (
 
 	// progressEvery is how many threads pass between progress lines.
 	progressEvery = 100
+
+	// defaultJobs is how many threads are asked for at the same time.
+	// GitHub answers one thread in about 0.7 s, and throttles a client
+	// that keeps many requests open at once, so the number stays small.
+	defaultJobs = 4
 )
 
 // runFetch is "nixlore fetch": it asks GitHub for threads, stores the
@@ -37,12 +44,17 @@ func runFetch(args []string) error {
 	spoolDir := flags.String("spool", defaultSpool, "directory the fetched threads are kept in")
 	repositoryName := flags.String("repo", defaultRepository, "repository to fetch from, as owner/name")
 	sinceText := flags.String("since", "", "fetch every thread updated at or after this RFC 3339 instant")
+	jobs := flags.Int("jobs", defaultJobs, "how many threads to ask GitHub for at the same time")
+	missing := flags.Bool("missing", false, "of the given thread numbers, fetch only those the spool does not hold")
+	reserve := flags.Int("reserve", github.DefaultReserve, "points of GitHub's hourly budget to leave unspent; at the reserve the fetch waits for the reset")
 	flags.Usage = func() {
 		fmt.Fprintf(flags.Output(), `usage: nixlore fetch [flags] [thread numbers]
 
 With thread numbers, fetches those threads. With -since, fetches every
 thread updated since that instant. With neither, fetches every thread
 updated since the last such run, which the spool remembers.
+
+A number GitHub has no issue or pull request for is skipped.
 
 The GitHub token is read from $%s.
 
@@ -74,7 +86,12 @@ The GitHub token is read from $%s.
 	if err != nil {
 		return err
 	}
-	client := &github.Client{Token: token}
+	client := &github.Client{Token: token, Reserve: *reserve}
+
+	// A backfill names whole ranges of numbers and wants only the gaps.
+	if *missing {
+		numbers = slices.DeleteFunc(numbers, store.Has)
+	}
 
 	// Ctrl-C stops between requests and leaves the spool consistent.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -83,27 +100,42 @@ The GitHub token is read from $%s.
 	// Without explicit numbers, the threads to fetch are those GitHub
 	// says were updated. The run's start becomes the next watermark.
 	started := time.Now()
-	listing := len(numbers) == 0
+	listing := len(flags.Args()) == 0
 	if listing {
 		since, err := fetchSince(store, *sinceText)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "listing threads of %s updated since %s\n", *repositoryName, since.Format(time.RFC3339))
-		numbers, err = client.UpdatedSince(ctx, repo.Owner, repo.Name, since)
+		updates, err := client.UpdatedSince(ctx, repo.Owner, repo.Name, since)
 		if err != nil {
 			return err
 		}
+
+		// Every run lists the minutes before its watermark again. A
+		// thread the spool already holds as GitHub lists it is skipped.
+		held, err := catalog.Load(store.Path(catalog.FileName))
+		if err != nil {
+			return err
+		}
+		for _, update := range updates {
+			if held.Current(update.Number, update.UpdatedAt) {
+				continue
+			}
+			numbers = append(numbers, update.Number)
+		}
+		fmt.Fprintf(os.Stderr, "%d threads updated, %d of them already in the spool\n", len(updates), len(updates)-len(numbers))
 	}
 
-	// Fetch each thread, store it, add it to the catalog, and learn
-	// addresses from its commits.
+	// Fetch the threads, several at a time. Each answer is stored, added
+	// to the catalog, and read for the addresses of its commits. The
+	// handler runs for one answer at a time, so the files need no lock.
 	fmt.Fprintf(os.Stderr, "fetching %d threads\n", len(numbers))
-	for position, number := range numbers {
-		raw, err := client.Thread(ctx, repo.Owner, repo.Name, number)
+	done := 0
+	err = client.Threads(ctx, repo.Owner, repo.Name, numbers, *jobs, func(number int, raw json.RawMessage, err error) error {
 		if errors.Is(err, github.ErrNotFound) {
 			fmt.Fprintf(os.Stderr, "#%d is not an issue or a pull request, skipped\n", number)
-			continue
+			return nil
 		}
 		if err != nil {
 			return err
@@ -121,10 +153,14 @@ The GitHub token is read from $%s.
 		book.Observe(decoded)
 		fmt.Println(number)
 
-		done := position + 1
+		done++
 		if done%progressEvery == 0 {
 			fmt.Fprintf(os.Stderr, "fetched %d of %d\n", done, len(numbers))
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	// The watermark moves only after every listed thread is stored, so

@@ -3,6 +3,8 @@
 #   nixlore-inbox setup  <state dir> <public url>   create or update the inbox
 #   nixlore-inbox import <state dir>                import the Maildir queue
 #   nixlore-inbox sync   <state dir>                fetch, convert, import
+#   nixlore-inbox backfill <state dir> <newest> <oldest>
+#                                                   fetch a range of numbers
 #   nixlore-inbox serve  <state dir> <listen>       run public-inbox-httpd
 #   nixlore-inbox web    <state dir> <listen> <public-inbox address>
 #                                                   run the site in front
@@ -13,6 +15,8 @@
 #   inbox/        the inbox: git epochs, Xapian and SQLite indexes
 #   spool/        what GitHub answered, one JSON file per thread
 #   maildir/      converted messages waiting for an import
+#   pending       numbers of fetched threads waiting for a conversion,
+#                 and pending-backfill, the same for a backfill
 #   nixpkgs.git   the commits of the pull requests
 #
 # The local run (`nix run .#dev`), the end-to-end check and the server all
@@ -29,6 +33,13 @@ let
   inbox = "nixpkgs";
   repository = "NixOS/nixpkgs";
   domain = "nixlore.dev";
+
+  # A backfill fetches this many thread numbers before it converts them.
+  backfillChunk = 500;
+
+  # Points of GitHub's hourly budget of 5,000 a backfill leaves unspent.
+  # The sync, which uses the same token, spends a few hundred an hour.
+  backfillReserve = 1000;
 in
 pkgs.writeShellApplication {
   name = "nixlore-inbox";
@@ -44,6 +55,7 @@ pkgs.writeShellApplication {
       echo "usage: nixlore-inbox setup <state dir> <public url>" >&2
       echo "       nixlore-inbox import <state dir>" >&2
       echo "       nixlore-inbox sync <state dir>" >&2
+      echo "       nixlore-inbox backfill <state dir> <newest number> <oldest number>" >&2
       echo "       nixlore-inbox serve <state dir> <listen address>" >&2
       echo "       nixlore-inbox web <state dir> <listen address> <public-inbox address>" >&2
       exit 2
@@ -65,6 +77,19 @@ pkgs.writeShellApplication {
 
     # public-inbox-init and the indexer want a home directory to exist.
     export HOME="$state"
+
+    # convert <file of thread numbers>: turn fetched threads into mail and
+    # import the mail. The numbers stay in their file until `nixlore mail`
+    # has converted them, so a conversion that fails is tried again.
+    convert() {
+      if [ -s "$1" ]; then
+        nixlore mail -spool "$state/spool" -repo ${repository} \
+          -domain ${domain} -maildir "$state/maildir" \
+          -git "$state/nixpkgs.git" -remote origin - < "$1"
+        rm "$1"
+      fi
+      perl ${../tools/import-maildir.perl} ${inbox} "$state/maildir"
+    }
 
     case "$action" in
       setup)
@@ -103,6 +128,16 @@ pkgs.writeShellApplication {
         if [ ! -d "$state/nixpkgs.git" ]; then
           git init --quiet --bare "$state/nixpkgs.git"
         fi
+
+        # The repository is a blobless partial clone: a fetch brings
+        # commits and trees, and git asks GitHub for the few blobs a
+        # patch needs when the patch is made. All of nixpkgs with its
+        # blobs is several times the size and almost never read.
+        if ! git -C "$state/nixpkgs.git" remote get-url origin > /dev/null 2>&1; then
+          git -C "$state/nixpkgs.git" remote add origin https://github.com/${repository}
+          git -C "$state/nixpkgs.git" config remote.origin.promisor true
+          git -C "$state/nixpkgs.git" config remote.origin.partialclonefilter blob:none
+        fi
         ;;
 
       import)
@@ -111,13 +146,47 @@ pkgs.writeShellApplication {
         ;;
 
       sync)
-        # The numbers `nixlore fetch` prints are the threads that changed,
-        # which are the ones `nixlore mail` converts.
-        nixlore fetch -spool "$state/spool" -repo ${repository} \
-          | nixlore mail -spool "$state/spool" -repo ${repository} \
-              -domain ${domain} -maildir "$state/maildir" \
-              -git "$state/nixpkgs.git" -remote https://github.com/${repository} -
-        perl ${../tools/import-maildir.perl} ${inbox} "$state/maildir"
+        # A new archive starts with the threads of the last hour. After
+        # the first sync the spool remembers where the last one ended.
+        since=()
+        if [ ! -e "$state/spool/state.json" ]; then
+          since=(-since "$(date --utc --date='1 hour ago' +%Y-%m-%dT%H:%M:%SZ)")
+        fi
+
+        # The numbers `nixlore fetch` prints are the threads that changed.
+        nixlore fetch -spool "$state/spool" -repo ${repository} "''${since[@]}" \
+          >> "$state/pending"
+        convert "$state/pending"
+        ;;
+
+      backfill)
+        if [ "$#" -ne 4 ]; then
+          usage
+        fi
+        newest=$3
+        oldest=$4
+
+        # From the newest number down, a chunk at a time, so the archive
+        # grows backwards from the present and a stopped backfill has
+        # converted all it fetched but the last chunk. Numbers the spool
+        # holds are skipped, so a backfill can be started again.
+        while [ "$newest" -ge "$oldest" ]; do
+          lowest=$((newest - ${toString backfillChunk} + 1))
+          if [ "$lowest" -lt "$oldest" ]; then
+            lowest=$oldest
+          fi
+          echo "nixlore-inbox: backfilling #$newest down to #$lowest" >&2
+
+          # The backfill leaves part of the hourly budget to the sync,
+          # which uses the same token, and keeps its own list of numbers
+          # so neither removes what the other has yet to convert.
+          # shellcheck disable=SC2046
+          nixlore fetch -spool "$state/spool" -repo ${repository} \
+            -missing -reserve ${toString backfillReserve} $(seq "$lowest" "$newest") \
+            >> "$state/pending-backfill"
+          convert "$state/pending-backfill"
+          newest=$((lowest - 1))
+        done
         ;;
 
       serve)

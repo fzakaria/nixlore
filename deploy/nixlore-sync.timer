@@ -1,11 +1,14 @@
-# Runs nixlore-sync.service every ten minutes. A sync that is still running
-# when the next is due is not started twice: systemd waits for the first.
+# Runs nixlore-sync.service a minute after the last sync ended. A sync asks
+# GitHub which threads changed and fetches only those, so most runs make
+# two requests. A sync that is still running when the next is due is not
+# started twice: systemd waits for the first.
 [Unit]
-Description=nixlore, sync from GitHub every ten minutes
+Description=nixlore, sync from GitHub every minute
 
 [Timer]
-OnBootSec=2min
-OnUnitInactiveSec=10min
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target

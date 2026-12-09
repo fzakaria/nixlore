@@ -180,14 +180,48 @@ func TestUpdatedSince(t *testing.T) {
 	})
 
 	since := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
-	numbers, err := client.UpdatedSince(context.Background(), "NixOS", "nixpkgs", since)
+	updates, err := client.UpdatedSince(context.Background(), "NixOS", "nixpkgs", since)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(numbers) != 2 || numbers[0] != 30 || numbers[1] != 31 {
-		t.Errorf("numbers = %v, want [30 31]", numbers)
+	if len(updates) != 2 || updates[0].Number != 30 || updates[1].Number != 31 {
+		t.Errorf("updates = %v, want #30 and #31", updates)
+	}
+
+	// Each update says when GitHub last saw the thread change, which is
+	// what lets a later run skip a thread that has not changed since.
+	if want := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC); len(updates) == 2 && !updates[0].UpdatedAt.Equal(want) {
+		t.Errorf("#30 updated at %s, want %s", updates[0].UpdatedAt, want)
 	}
 	if fake.requests.Load() != 2 {
 		t.Errorf("made %d requests, want 2", fake.requests.Load())
+	}
+}
+
+// TestReserve checks that a client waits for the budget to reset once the
+// budget is down to the client's reserve, and not before. A backfill keeps
+// a large reserve so the sync that shares its token is never starved. The
+// fake endpoint reports 900 points left; the test counts the waits.
+func TestReserve(t *testing.T) {
+	const answer = `{"data":{"rateLimit":{"remaining":900,"resetAt":"2026-12-09T11:00:00Z"},
+		"repository":{"threads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}`
+	for reserve, wantWaits := range map[int]int{0: 0, 500: 0, 1000: 2} {
+		_, client := newFakeGitHub(t, func(request) (int, string) {
+			return http.StatusOK, answer
+		})
+		waits := 0
+		client.sleep = func(context.Context, time.Duration) error {
+			waits++
+			return nil
+		}
+		client.Reserve = reserve
+
+		// One listing asks twice: for issues and for pull requests.
+		if _, err := client.UpdatedSince(context.Background(), "NixOS", "nixpkgs", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if waits != wantWaits {
+			t.Errorf("reserve %d: waited %d times, want %d", reserve, waits, wantWaits)
+		}
 	}
 }
