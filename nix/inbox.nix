@@ -49,6 +49,7 @@ pkgs.writeShellApplication {
     pkgs.public-inbox
     pkgs.gitMinimal
     pkgs.coreutils
+    pkgs.util-linux
   ];
   text = ''
     usage() {
@@ -78,6 +79,15 @@ pkgs.writeShellApplication {
     # public-inbox-init and the indexer want a home directory to exist.
     export HOME="$state"
 
+    # import: put the messages of the Maildir into the inbox. A sync and a
+    # backfill share the Maildir, and an import removes the files it has
+    # imported, so only one import reads the Maildir at a time.
+    import() {
+      mkdir -p "$state/maildir/new" "$state/maildir/cur" "$state/maildir/tmp"
+      flock "$state/import.lock" \
+        perl ${../tools/import-maildir.perl} ${inbox} "$state/maildir"
+    }
+
     # convert <file of thread numbers>: turn fetched threads into mail and
     # import the mail. The numbers stay in their file until `nixlore mail`
     # has converted them, so a conversion that fails is tried again.
@@ -88,7 +98,7 @@ pkgs.writeShellApplication {
           -git "$state/nixpkgs.git" -remote origin - < "$1"
         rm "$1"
       fi
-      perl ${../tools/import-maildir.perl} ${inbox} "$state/maildir"
+      import
     }
 
     case "$action" in
@@ -141,8 +151,7 @@ pkgs.writeShellApplication {
         ;;
 
       import)
-        mkdir -p "$state/maildir/new" "$state/maildir/cur" "$state/maildir/tmp"
-        perl ${../tools/import-maildir.perl} ${inbox} "$state/maildir"
+        import
         ;;
 
       sync)

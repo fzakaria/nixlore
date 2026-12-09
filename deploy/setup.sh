@@ -40,7 +40,7 @@ ENV_END
 # Create the inbox, or point an existing one at the new bundle's files.
 runuser -u nixlore -- "$BUNDLE/bin/nixlore-inbox" setup "$STATE" "$PUBLIC_URL"
 
-for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer; do
+for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service; do
   install -m 644 "$BUNDLE/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload

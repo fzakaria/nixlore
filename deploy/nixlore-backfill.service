@@ -1,0 +1,31 @@
+# systemd unit for a backfill of nixlore: fetch a range of thread numbers,
+# newest first, convert them to mail, and import them.
+# /etc/nixlore/backfill.env is managed by hand and holds the range:
+#
+#   NEWEST=600000
+#   OLDEST=580000
+#
+# A backfill skips the threads the spool already holds, so the unit can be
+# stopped, restarted, or started again with a wider range. The sync keeps
+# running beside the backfill, which leaves it part of GitHub's hourly
+# budget.
+[Unit]
+Description=nixlore, backfill of older threads from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nixlore
+Group=nixlore
+EnvironmentFile=/etc/nixlore/github.env
+EnvironmentFile=/etc/nixlore/backfill.env
+ExecStart=/opt/nixlore/bin/nixlore-inbox backfill /var/lib/nixlore ${NEWEST} ${OLDEST}
+# A failure is most often the network. The next attempt resumes where the
+# spool ends.
+Restart=on-failure
+RestartSec=60
+# The site and the sync go first.
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

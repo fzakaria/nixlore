@@ -127,9 +127,11 @@ $ nix run .#dev
 
 To put it on a server, `nix run .#deploy -- <ssh host> <public url>` copies
 the bundle and its closure into the machine's `/nix/store` and installs
-four systemd units. The machine needs no Nix. A GitHub token in
+five systemd units. The machine needs no Nix. A GitHub token in
 `/etc/nixlore/github.env` turns on the sync, which runs every minute and
-fetches only the threads that changed.
+fetches only the threads that changed. Older threads come from
+`nixlore-backfill.service`, which walks a range of numbers given in
+`/etc/nixlore/backfill.env`.
 
 ## Development
 
