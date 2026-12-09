@@ -1,0 +1,36 @@
+# Formatting first, then `nix flake check`, which runs everything the
+# flake defines:
+#
+#   checks.nixlore — the Go tests, as the command builds
+#   checks.archive — a real public-inbox: two threads are converted,
+#                    imported and searched, and the site is asked for
+#                    their pages
+#   checks.bundle  — the directory a server gets still builds
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Formatting
+        run: nix fmt -- --ci
+
+      - name: Tests
+        run: nix flake check -L
