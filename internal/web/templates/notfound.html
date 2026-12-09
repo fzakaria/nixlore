@@ -1,0 +1,10 @@
+{{define "title"}}#{{.Number}} is not here · nixlore{{end}}
+{{define "content"}}
+<section class="intro">
+  <h1>#{{.Number}} is not in the archive</h1>
+  <p>
+    The archive does not hold a thread with this number yet. It may still exist on GitHub:
+    <a href="{{.GitHubURL}}">{{.GitHubURL}}</a>
+  </p>
+</section>
+{{end}}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A letter in the two blues of the NixOS logo. The lines of the
+       letter's flap and the one line under the flap are a removed line
+       and an added line: the letter carries a patch. -->
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7ebae4"/>
+      <stop offset="1" stop-color="#3f5fa8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#field)"/>
+  <rect x="11" y="17" width="42" height="30" rx="4" fill="#ffffff"/>
+  <path d="M12.5 19.5L32 34l19.5-14.5" fill="none" stroke="#3f5fa8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 40h9" stroke="#b3261e" stroke-width="3" stroke-linecap="round"/>
+  <path d="M37 40h9M41.500 35.500v9" stroke="#1a7f37" stroke-width="3" stroke-linecap="round"/>
+</svg>

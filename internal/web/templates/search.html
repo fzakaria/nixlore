@@ -1,0 +1,34 @@
+{{define "title"}}{{.Query}} · nixlore{{end}}
+{{define "content"}}
+<section class="intro">
+  {{if .Groups}}
+  <p>
+    {{.Count}} {{if eq .Count 1}}message{{else}}messages{{end}} in {{len .Groups}}
+    {{if eq (len .Groups) 1}}thread{{else}}threads{{end}} match <code>{{.Query}}</code>.
+  </p>
+  {{else}}
+  <p class="empty">No messages match <code>{{.Query}}</code>.</p>
+  {{end}}
+  <p class="fine">
+    This page shows the first page of results. <a href="{{.LoreURL}}">The same search in the lore view</a>
+    has the orderings, the paging and the mbox downloads.
+    <a href="/lore/{{.List}}/_/text/help/">Search help</a> lists every prefix.
+  </p>
+</section>
+
+<ol class="threads">
+  {{range .Groups}}
+  <li>
+    {{if .Known}}{{template "row" .Row}}{{else}}
+    <a class="state unknown" href="{{.Path}}">thread</a>
+    <div class="what"><a class="title" href="{{.Path}}">#{{.Number}}</a></div>
+    {{end}}
+    <ul class="hits">
+      {{range .Hits}}
+      <li><a href="{{.URL}}">{{.Subject}}</a> <span class="by">{{.Author}}</span> <time>{{date .At}}</time></li>
+      {{end}}
+    </ul>
+  </li>
+  {{end}}
+</ol>
+{{end}}

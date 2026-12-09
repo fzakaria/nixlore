@@ -1,0 +1,636 @@
+/* The stylesheet of nixlore's own pages.
+ *
+ * Prose is set in the system's sans-serif and everything that is code,
+ * a diff or an identifier in its monospace. The blues are the two of the
+ * NixOS logo. Every color is a custom property, so the dark scheme is one
+ * block of overrides.
+ */
+:root {
+  color-scheme: light dark;
+  --page: #fbfbfd;
+  --panel: #ffffff;
+  --text: #1f2430;
+  --muted: #5d6573;
+  --rule: #dfe3ec;
+  --link: #3f63ad;
+  --nix-dark: #5277c3;
+  --nix-light: #7ebae4;
+  --code-back: #f0f2f7;
+
+  --open: #1a7f37;
+  --merged: #7a4fc4;
+  --closed: #b3261e;
+  --draft: #6b7280;
+
+  --add: #17633a;
+  --add-back: #e6f6ea;
+  --del: #a12323;
+  --del-back: #fdeaea;
+  --hunk: #5c4a9e;
+  --hunk-back: #f1eefb;
+
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #13151b;
+    --panel: #1a1d25;
+    --text: #d9dce4;
+    --muted: #8f97a8;
+    --rule: #2c313d;
+    --link: #8fc3ea;
+    --code-back: #232732;
+
+    --open: #56d364;
+    --merged: #b392f0;
+    --closed: #f47067;
+    --draft: #9aa3b2;
+
+    --add: #8fd6a4;
+    --add-back: #15281c;
+    --del: #f0a0a0;
+    --del-back: #2d191a;
+    --hunk: #b7a6ee;
+    --hunk-back: #201d33;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--page);
+  color: var(--text);
+  font: 15px/1.55 var(--sans);
+  margin: 0 auto;
+  max-width: 1040px;
+  padding: 0 1rem 3rem;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code,
+pre,
+time,
+.number,
+.label,
+.index {
+  font-family: var(--mono);
+  font-size: 0.87em;
+}
+
+code {
+  background: var(--code-back);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+pre {
+  margin: 0;
+  overflow-x: auto;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+time,
+.number,
+.by {
+  color: var(--muted);
+}
+
+h1 {
+  font-size: 1.45rem;
+  line-height: 1.3;
+  margin: 0 0 0.5rem;
+}
+
+h2 {
+  border-bottom: 1px solid var(--rule);
+  font-size: 1rem;
+  margin: 2rem 0 0.75rem;
+  padding-bottom: 0.3rem;
+}
+
+/* The bar at the top of every page. */
+.top {
+  align-items: center;
+  border-bottom: 2px solid var(--nix-light);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin-bottom: 1.5rem;
+  padding: 0.9rem 0 0.7rem;
+}
+
+.brand {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.45rem;
+  color: var(--nix-dark);
+  font: 700 1.25rem var(--mono);
+  letter-spacing: -0.02em;
+}
+
+.tagline {
+  color: var(--muted);
+  flex: 1;
+  font-size: 0.9rem;
+}
+
+.search {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.search input,
+.search button {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--text);
+  font: 0.87rem var(--mono);
+  padding: 0.35rem 0.6rem;
+}
+
+.search input {
+  width: 22rem;
+  max-width: 60vw;
+}
+
+.search button {
+  cursor: pointer;
+}
+
+/* The words above a listing. */
+.intro p {
+  margin: 0 0 0.6rem;
+  max-width: 72ch;
+}
+
+.examples code {
+  margin-right: 0.15rem;
+}
+
+.fine {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.empty,
+.notice {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* The filters of the front page. */
+.filters {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.87rem;
+  gap: 0.5rem 1.25rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.filters .group {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  display: inline-flex;
+  overflow: hidden;
+}
+
+.filters .group a {
+  color: var(--text);
+  padding: 0.2rem 0.7rem;
+}
+
+.filters .group a + a {
+  border-left: 1px solid var(--rule);
+}
+
+.filters .group a.selected {
+  background: var(--nix-dark);
+  color: #fff;
+}
+
+.filters .count {
+  color: var(--muted);
+  margin-left: auto;
+}
+
+/* A listing of threads: the front page and the search results. */
+.threads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.threads > li {
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 0 0.75rem;
+  grid-template-columns: 4.3rem 1fr;
+  padding: 0.6rem 0;
+}
+
+.threads .title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.threads .meta,
+.thread-head .meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.threads .hits {
+  font-size: 0.87rem;
+  grid-column: 2;
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0 0 0 0.8rem;
+  border-left: 2px solid var(--rule);
+}
+
+/* The state of a thread. */
+.state {
+  align-self: start;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  display: inline-block;
+  font: 600 0.72rem var(--mono);
+  padding: 0.1rem 0;
+  text-align: center;
+  width: 4.3rem;
+}
+
+.thread-head .state {
+  margin-right: 0.3rem;
+}
+
+.state.open {
+  color: var(--open);
+}
+
+.state.merged {
+  color: var(--merged);
+}
+
+.state.closed {
+  color: var(--closed);
+}
+
+.state.draft,
+.state.unknown {
+  color: var(--draft);
+}
+
+.label {
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--muted);
+  display: inline-block;
+  font-size: 0.72rem;
+  margin: 0.1rem 0.1rem 0 0;
+  padding: 0 0.45rem;
+  white-space: nowrap;
+}
+
+.paging {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+
+/* The head of a thread's page. */
+.thread-head {
+  margin-bottom: 1.25rem;
+}
+
+.thread-head h1 .number {
+  font-size: 1.1rem;
+  font-weight: 400;
+}
+
+.thread-head p {
+  margin: 0.3rem 0;
+}
+
+.elsewhere {
+  font-size: 0.87rem;
+}
+
+.add {
+  color: var(--add);
+}
+
+.del {
+  color: var(--del);
+}
+
+/* One entry of a thread: the description, a comment or a review. */
+.item {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin: 0.9rem 0;
+}
+
+.item:target,
+.inline:target,
+.patch:target {
+  border-color: var(--nix-light);
+  box-shadow: 0 0 0 2px var(--nix-light);
+}
+
+.item > header {
+  align-items: baseline;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.87rem;
+  gap: 0.2rem 0.6rem;
+  padding: 0.4rem 0.9rem;
+}
+
+.who {
+  font-weight: 600;
+}
+
+.links {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-left: auto;
+}
+
+.verdict {
+  color: var(--muted);
+}
+
+.verdict.approved {
+  color: var(--open);
+  font-weight: 600;
+}
+
+.verdict.changes {
+  color: var(--closed);
+  font-weight: 600;
+}
+
+.body {
+  padding: 0.75rem 0.9rem;
+}
+
+.body.plain {
+  font-size: 0.87rem;
+  white-space: pre-wrap;
+}
+
+.event {
+  color: var(--muted);
+  font-size: 0.87rem;
+  margin: 0.9rem 0 0.9rem 0.9rem;
+}
+
+/* A comment on the diff, inside its review. */
+.inline {
+  border-top: 1px solid var(--rule);
+}
+
+.inline > .path,
+.file > .path {
+  background: var(--code-back);
+  display: flex;
+  flex-wrap: wrap;
+  font: 0.8rem var(--mono);
+  gap: 0.2rem 0.6rem;
+  padding: 0.3rem 0.9rem;
+}
+
+/* The commits of a pull request. */
+.patch {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin: 0.6rem 0;
+  overflow: hidden;
+}
+
+.patch > summary {
+  cursor: pointer;
+  padding: 0.45rem 0.9rem;
+}
+
+.patch > summary .subject {
+  font-weight: 600;
+}
+
+.patch > summary .by {
+  font-size: 0.85rem;
+}
+
+.patch > .links,
+.patch > .notice {
+  margin: 0;
+  padding: 0.2rem 0.9rem 0.5rem;
+}
+
+.patch > .message {
+  border-top: 1px solid var(--rule);
+  font-size: 0.87rem;
+  padding: 0.6rem 0.9rem;
+  white-space: pre-wrap;
+}
+
+.file {
+  border-top: 1px solid var(--rule);
+}
+
+/* A diff. Every line is a block, so its background spans the width. */
+.diff {
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 0.3rem 0;
+}
+
+.diff > span {
+  display: block;
+  min-height: 1.5em;
+  padding: 0 0.9rem;
+  white-space: pre;
+}
+
+.diff > .add {
+  background: var(--add-back);
+}
+
+.diff > .del {
+  background: var(--del-back);
+}
+
+.diff > .hunk {
+  background: var(--hunk-back);
+  color: var(--hunk);
+}
+
+.diff > .meta {
+  color: var(--muted);
+}
+
+/* What GitHub rendered from Markdown. */
+.markdown,
+.thread-head h1,
+.threads .title {
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  border: 0;
+  font-size: 1rem;
+  margin: 1rem 0 0.4rem;
+  padding: 0;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown table,
+.markdown details {
+  margin: 0 0 0.7rem;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.6rem;
+}
+
+.markdown li.task-list-item {
+  list-style: none;
+  margin-left: -1.3rem;
+}
+
+.markdown blockquote {
+  border-left: 3px solid var(--rule);
+  color: var(--muted);
+  padding-left: 0.8rem;
+}
+
+.markdown pre {
+  background: var(--code-back);
+  border-radius: 6px;
+  margin: 0 0 0.7rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.markdown img {
+  max-width: 100%;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--rule);
+  padding: 0.25rem 0.6rem;
+}
+
+/* A suggested change is a table of diff lines whose number cells are
+ * empty outside GitHub. */
+.markdown .blob-num {
+  display: none;
+}
+
+.markdown .blob-code {
+  border: 0;
+  font: 12.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+}
+
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.markdown summary {
+  cursor: pointer;
+}
+
+/* The token classes of GitHub's syntax highlighting. */
+.markdown .pl-c {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.markdown .pl-k,
+.markdown .pl-ent {
+  color: var(--merged);
+}
+
+.markdown .pl-s,
+.markdown .pl-pds {
+  color: var(--add);
+}
+
+.markdown .pl-c1,
+.markdown .pl-v,
+.markdown .pl-en {
+  color: var(--link);
+}
+
+.markdown .pl-md,
+.markdown .blob-code-deletion {
+  background: var(--del-back);
+  color: var(--del);
+}
+
+.markdown .pl-mi1,
+.markdown .blob-code-addition {
+  background: var(--add-back);
+  color: var(--add);
+}
+
+footer {
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 3rem;
+  padding-top: 1rem;
+  text-align: center;
+}
+
+footer p {
+  margin: 0.25rem 0;
+}

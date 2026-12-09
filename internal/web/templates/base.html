@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{block "title" .}}nixlore{{end}}</title>
+    <link rel="stylesheet" href="{{.StyleURL}}" />
+    <link rel="icon" type="image/svg+xml" href="/static/mark.svg" />
+    <link rel="alternate" type="application/atom+xml" title="New messages" href="/{{.List}}/new.atom" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/"><img src="/static/mark.svg" width="24" height="24" alt="" />nixlore</a>
+      <span class="tagline">{{.Owner}}/{{.Repo}} as a mailing list</span>
+      <form class="search" action="/{{.List}}/" method="get">
+        <input type="search" name="q" value="{{.Query}}" placeholder="search, or a thread number" aria-label="Search" />
+        <button type="submit">search</button>
+      </form>
+    </header>
+    <main>
+      {{block "content" .}}{{end}}
+    </main>
+    <footer>
+      <p>
+        <a href="/lore/{{.List}}/">lore view</a> ·
+        <a href="/lore/{{.List}}/_/text/help/">search help</a> ·
+        <a href="/lore/{{.List}}/_/text/mirror/">clone the archive</a> ·
+        <a href="/{{.List}}/new.atom">Atom</a>
+      </p>
+      <p>
+        Made with ❤️ by <a href="https://fzakaria.com">Farid Zakaria</a> ·
+        <a href="https://github.com/fzakaria/nixlore/blob/main/LICENSE">MIT</a> ·
+        <a href="https://github.com/fzakaria/nixlore">GitHub</a>
+      </p>
+      <p class="fine">
+        Not affiliated with NixOS or GitHub. The archive is served by
+        <a href="https://public-inbox.org/README.html">public-inbox</a>.{{if .Build}} <code>{{.Build}}</code>{{end}}
+      </p>
+    </footer>
+  </body>
+</html>
+{{define "row"}}
+<a class="state {{.State.Class}}" href="{{.Path}}">{{.State.Label}}</a>
+<div class="what">
+  <a class="title" href="{{.Path}}">{{.Title}}</a>
+  <span class="number">#{{.Number}}</span>
+  <div class="meta">
+    {{.Kind}} by <a href="{{userURL .Author}}">{{.Author}}</a> · updated <time>{{date .UpdatedAt}}</time>{{if .Replies}} · {{.Replies}} {{if eq .Replies 1}}reply{{else}}replies{{end}}{{end}}
+    {{range .Labels}}<span class="label">{{.}}</span>{{end}}
+  </div>
+</div>
+{{end}}
