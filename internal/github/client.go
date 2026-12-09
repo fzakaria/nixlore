@@ -1,0 +1,382 @@
+// Package github reads issues and pull requests from GitHub's GraphQL API
+// and decodes them into threads.
+package github
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ErrNotFound says GitHub has no issue or pull request with the number.
+// Numbers are also spent on discussions and on threads that were deleted.
+var ErrNotFound = errors.New("no issue or pull request with that number")
+
+const (
+	// DefaultEndpoint is GitHub's GraphQL API.
+	DefaultEndpoint = "https://api.github.com/graphql"
+
+	// userAgent names the client to GitHub, which rejects a request
+	// without one.
+	userAgent = "nixlore"
+
+	// maxAttempts is how often one request is tried before its failure
+	// is returned.
+	maxAttempts = 4
+
+	// retryDelay is the wait before the second attempt. Each further
+	// attempt waits twice as long as the one before.
+	retryDelay = 2 * time.Second
+
+	// rateReserve is the number of points of GitHub's hourly budget the
+	// client leaves unspent. At or below the reserve it waits for the
+	// budget to reset, so the token stays usable for its owner.
+	rateReserve = 100
+
+	// errorBodyLimit is how much of an error response is quoted.
+	errorBodyLimit = 200
+
+	// The types of GraphQL error the client acts on.
+	errorTypeNotFound    = "NOT_FOUND"
+	errorTypeRateLimited = "RATE_LIMITED"
+
+	// retryAfterHeader is how GitHub says how long to back off.
+	retryAfterHeader = "Retry-After"
+
+	// commentsKey is the field of a thread node that holds its comments.
+	commentsKey = "comments"
+)
+
+// Client talks to GitHub's GraphQL API.
+type Client struct {
+	// Endpoint is the URL of the API. Empty means DefaultEndpoint.
+	Endpoint string
+
+	// Token is a GitHub token. Reading a public repository needs no scope.
+	Token string
+
+	// HTTP is the client requests go through. Nil means the default.
+	HTTP *http.Client
+
+	// sleep waits, or returns early when the context ends. Tests replace
+	// sleep so that a retry takes no time.
+	sleep func(context.Context, time.Duration) error
+}
+
+// rateLimit is what GitHub says is left of the hourly budget.
+type rateLimit struct {
+	Remaining int       `json:"remaining"`
+	ResetAt   time.Time `json:"resetAt"`
+}
+
+// graphQLError is one entry of the errors GitHub answers with.
+type graphQLError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+// envelope is the outer shape of every GraphQL answer.
+type envelope struct {
+	Data   json.RawMessage `json:"data"`
+	Errors []graphQLError  `json:"errors"`
+}
+
+// temporaryError marks a failure worth another attempt, and how long to
+// wait before making it.
+type temporaryError struct {
+	cause error
+	wait  time.Duration
+}
+
+func (e *temporaryError) Error() string { return e.cause.Error() }
+func (e *temporaryError) Unwrap() error { return e.cause }
+
+// wait sleeps for the duration, or until the context ends.
+func (c *Client) wait(ctx context.Context, duration time.Duration) error {
+	if c.sleep != nil {
+		return c.sleep(ctx, duration)
+	}
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// query sends one GraphQL request, retrying a temporary failure, and
+// decodes the data of the answer into result.
+func (c *Client) query(ctx context.Context, query string, variables map[string]any, result any) error {
+	delay := retryDelay
+	var last error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		err := c.attempt(ctx, query, variables, result)
+		if err == nil {
+			return nil
+		}
+
+		// Only a temporary failure is tried again.
+		var temporary *temporaryError
+		if !errors.As(err, &temporary) {
+			return err
+		}
+		last = err
+		if attempt == maxAttempts {
+			break
+		}
+
+		// GitHub's own figure for the wait wins over the backoff.
+		pause := delay
+		if temporary.wait > 0 {
+			pause = temporary.wait
+		}
+		if err := c.wait(ctx, pause); err != nil {
+			return err
+		}
+		delay *= 2
+	}
+	return fmt.Errorf("gave up after %d attempts: %w", maxAttempts, last)
+}
+
+// attempt sends the request once.
+func (c *Client) attempt(ctx context.Context, query string, variables map[string]any, result any) error {
+	// Build the request.
+	payload, err := json.Marshal(map[string]any{"query": query, "variables": variables})
+	if err != nil {
+		return err
+	}
+	endpoint := c.Endpoint
+	if endpoint == "" {
+		endpoint = DefaultEndpoint
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+c.Token)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", userAgent)
+
+	// Send the request. A failure of the connection is temporary.
+	client := c.HTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &temporaryError{cause: err}
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return &temporaryError{cause: err}
+	}
+
+	// A status other than 200 is temporary when GitHub is overloaded or
+	// asks the client to slow down, and final otherwise.
+	if response.StatusCode != http.StatusOK {
+		failure := fmt.Errorf("github answered %s: %s", response.Status, snippet(body))
+		if !isTemporaryStatus(response.StatusCode) {
+			return failure
+		}
+		seconds, _ := strconv.Atoi(response.Header.Get(retryAfterHeader))
+		return &temporaryError{cause: failure, wait: time.Duration(seconds) * time.Second}
+	}
+
+	// A GraphQL error comes with status 200.
+	var answer envelope
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return fmt.Errorf("decode answer: %w: %s", err, snippet(body))
+	}
+	if err := classify(answer.Errors); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(answer.Data, result); err != nil {
+		return fmt.Errorf("decode answer: %w", err)
+	}
+
+	// With the budget nearly spent, the next request waits for the reset.
+	var budget struct {
+		RateLimit *rateLimit `json:"rateLimit"`
+	}
+	if err := json.Unmarshal(answer.Data, &budget); err != nil || budget.RateLimit == nil {
+		return nil
+	}
+	if budget.RateLimit.Remaining > rateReserve {
+		return nil
+	}
+	return c.wait(ctx, time.Until(budget.RateLimit.ResetAt))
+}
+
+// isTemporaryStatus says whether an HTTP status is worth another attempt:
+// GitHub's rate limits, and the failures of its own servers.
+func isTemporaryStatus(status int) bool {
+	switch status {
+	case http.StatusForbidden, http.StatusTooManyRequests:
+		return true
+	}
+	return status >= http.StatusInternalServerError
+}
+
+// classify turns the errors of a GraphQL answer into one error.
+func classify(found []graphQLError) error {
+	if len(found) == 0 {
+		return nil
+	}
+	messages := make([]string, 0, len(found))
+	for _, entry := range found {
+		switch entry.Type {
+		case errorTypeNotFound:
+			return fmt.Errorf("%w: %s", ErrNotFound, entry.Message)
+		case errorTypeRateLimited:
+			return &temporaryError{cause: errors.New(entry.Message)}
+		}
+		messages = append(messages, entry.Type+": "+entry.Message)
+	}
+	return fmt.Errorf("github graphql: %s", strings.Join(messages, "; "))
+}
+
+// snippet is the start of a response body, for an error message.
+func snippet(body []byte) string {
+	text := strings.TrimSpace(string(body))
+	if len(text) > errorBodyLimit {
+		return text[:errorBodyLimit] + "..."
+	}
+	return text
+}
+
+// commentPage is one page of a thread's comments, with the comments left
+// undecoded so that joining pages changes nothing in them.
+type commentPage struct {
+	PageInfo pageInfo          `json:"pageInfo"`
+	Nodes    []json.RawMessage `json:"nodes"`
+}
+
+// Thread fetches one issue or pull request and returns the node GitHub
+// answered with, as JSON for Decode and for the spool. The comments of the
+// thread are complete: the pages after the first are fetched and joined
+// into the node.
+func (c *Client) Thread(ctx context.Context, owner, repo string, number int) (json.RawMessage, error) {
+	// The first request returns the whole thread with one page of each
+	// connection.
+	var answer struct {
+		Repository struct {
+			Node json.RawMessage `json:"issueOrPullRequest"`
+		} `json:"repository"`
+	}
+	variables := map[string]any{"owner": owner, "repo": repo, "number": number}
+	if err := c.query(ctx, threadQuery, variables, &answer); err != nil {
+		return nil, fmt.Errorf("fetch #%d: %w", number, err)
+	}
+	node := answer.Repository.Node
+	if len(node) == 0 || string(node) == "null" {
+		return nil, fmt.Errorf("fetch #%d: %w", number, ErrNotFound)
+	}
+
+	// The node is kept as its fields, so only the comments are rewritten.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(node, &fields); err != nil {
+		return nil, fmt.Errorf("fetch #%d: %w", number, err)
+	}
+	var id string
+	var comments commentPage
+	if err := json.Unmarshal(fields["id"], &id); err != nil {
+		return nil, fmt.Errorf("fetch #%d: thread has no id: %w", number, err)
+	}
+	if err := json.Unmarshal(fields[commentsKey], &comments); err != nil {
+		return nil, fmt.Errorf("fetch #%d: thread has no comments: %w", number, err)
+	}
+	if !comments.PageInfo.HasNextPage {
+		return node, nil
+	}
+
+	// Each further page continues from the cursor of the one before.
+	for comments.PageInfo.HasNextPage {
+		var next struct {
+			Node struct {
+				Comments commentPage `json:"comments"`
+			} `json:"node"`
+		}
+		variables := map[string]any{"id": id, "cursor": comments.PageInfo.EndCursor}
+		if err := c.query(ctx, commentsQuery, variables, &next); err != nil {
+			return nil, fmt.Errorf("fetch #%d: more comments: %w", number, err)
+		}
+		comments.Nodes = append(comments.Nodes, next.Node.Comments.Nodes...)
+		comments.PageInfo = next.Node.Comments.PageInfo
+	}
+
+	// The joined comments take the place of the first page.
+	joined, err := json.Marshal(comments)
+	if err != nil {
+		return nil, err
+	}
+	fields[commentsKey] = joined
+	return json.Marshal(fields)
+}
+
+// UpdatedSince lists the numbers of the issues and pull requests updated
+// at or after an instant, in ascending order.
+func (c *Client) UpdatedSince(ctx context.Context, owner, repo string, since time.Time) ([]int, error) {
+	var numbers []int
+	for _, connection := range []string{issuesConnection, pullRequestsConnection} {
+		found, err := c.updatedIn(ctx, connection, owner, repo, since)
+		if err != nil {
+			return nil, fmt.Errorf("list updated %s: %w", connection, err)
+		}
+		numbers = append(numbers, found...)
+	}
+	slices.Sort(numbers)
+	return slices.Compact(numbers), nil
+}
+
+// updatedIn walks one connection from the most recently updated thread
+// back to the first thread older than the instant.
+func (c *Client) updatedIn(ctx context.Context, connection, owner, repo string, since time.Time) ([]int, error) {
+	query := strings.Replace(updatedQuery, connectionPlaceholder, connection, 1)
+	var numbers []int
+	var cursor any
+	for {
+		var answer struct {
+			Repository struct {
+				Threads struct {
+					PageInfo pageInfo `json:"pageInfo"`
+					Nodes    []struct {
+						Number    int       `json:"number"`
+						UpdatedAt time.Time `json:"updatedAt"`
+					} `json:"nodes"`
+				} `json:"threads"`
+			} `json:"repository"`
+		}
+		variables := map[string]any{"owner": owner, "repo": repo, "cursor": cursor}
+		if err := c.query(ctx, query, variables, &answer); err != nil {
+			return nil, err
+		}
+
+		// The threads come newest first, so the first older one ends
+		// the walk.
+		page := answer.Repository.Threads
+		for _, node := range page.Nodes {
+			if node.UpdatedAt.Before(since) {
+				return numbers, nil
+			}
+			numbers = append(numbers, node.Number)
+		}
+		if !page.PageInfo.HasNextPage {
+			return numbers, nil
+		}
+		cursor = page.PageInfo.EndCursor
+	}
+}

@@ -1,0 +1,44 @@
+{
+  "__typename": "Issue",
+  "id": "I_node",
+  "number": 17,
+  "title": "hello: segfault on aarch64",
+  "body": "It crashes.",
+  "createdAt": "2026-12-09T10:00:00Z",
+  "updatedAt": "2026-12-09T10:02:00Z",
+  "author": {
+    "login": "erin"
+  },
+  "comments": {
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    },
+    "nodes": []
+  },
+  "timelineItems": {
+    "pageInfo": {
+      "hasNextPage": false
+    },
+    "nodes": [
+      {
+        "__typename": "ClosedEvent",
+        "actor": {
+          "login": "dave"
+        },
+        "createdAt": "2026-12-09T10:02:00Z",
+        "stateReason": "NOT_PLANNED"
+      },
+      {
+        "__typename": "ReopenedEvent",
+        "actor": null,
+        "createdAt": "2026-12-09T10:03:00Z"
+      }
+    ]
+  },
+  "state": "OPEN",
+  "bodyHTML": "<p>It crashes.</p>",
+  "labels": {
+    "nodes": []
+  }
+}

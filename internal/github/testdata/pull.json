@@ -1,0 +1,163 @@
+{
+  "__typename": "PullRequest",
+  "id": "PR_node",
+  "number": 4242,
+  "title": "hello: 2.12 -> 2.13",
+  "body": "Bumps hello.",
+  "createdAt": "2026-12-09T10:00:00Z",
+  "updatedAt": "2026-12-09T10:20:00Z",
+  "author": {
+    "login": "alice"
+  },
+  "baseRefName": "master",
+  "baseRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "commits": {
+    "pageInfo": {
+      "hasNextPage": false
+    },
+    "nodes": [
+      {
+        "commit": {
+          "oid": "1111111111111111111111111111111111111111",
+          "messageHeadline": "hello: 2.12 -> 2.13",
+          "authoredDate": "2026-12-09T09:00:00Z",
+          "author": {
+            "name": "Alice Example",
+            "email": "alice@example.org",
+            "user": {
+              "login": "alice"
+            }
+          }
+        }
+      },
+      {
+        "commit": {
+          "oid": "2222222222222222222222222222222222222222",
+          "messageHeadline": "hello: add versionCheckHook",
+          "authoredDate": "2026-12-09T09:30:00Z",
+          "author": {
+            "name": "Somebody Else",
+            "email": "else@example.org",
+            "user": null
+          }
+        }
+      }
+    ]
+  },
+  "comments": {
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "c1"
+    },
+    "nodes": [
+      {
+        "databaseId": 4900000001,
+        "author": {
+          "login": "bob"
+        },
+        "body": "Builds for me.",
+        "createdAt": "2026-12-09T10:05:00Z",
+        "bodyHTML": "<p>Builds for me.</p>"
+      },
+      {
+        "databaseId": 4900000002,
+        "author": null,
+        "body": "From a deleted account.",
+        "createdAt": "2026-12-09T10:06:00Z"
+      }
+    ]
+  },
+  "reviews": {
+    "pageInfo": {
+      "hasNextPage": true
+    },
+    "nodes": [
+      {
+        "databaseId": 700,
+        "author": {
+          "login": "carol"
+        },
+        "state": "APPROVED",
+        "body": "Looks good.",
+        "submittedAt": "2026-12-09T10:10:00Z",
+        "comments": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": [
+            {
+              "databaseId": 800,
+              "author": {
+                "login": "carol"
+              },
+              "body": "Why not finalAttrs?",
+              "createdAt": "2026-12-09T10:10:00Z",
+              "path": "pkgs/by-name/he/hello/package.nix",
+              "diffHunk": "@@ -1,2 +1,2 @@\n-old\n+new",
+              "replyTo": null,
+              "bodyHTML": "<p>Why not finalAttrs?</p>"
+            },
+            {
+              "databaseId": 801,
+              "author": {
+                "login": "alice"
+              },
+              "body": "Fixed.",
+              "createdAt": "2026-12-09T10:12:00Z",
+              "path": "pkgs/by-name/he/hello/package.nix",
+              "diffHunk": "@@ -1,2 +1,2 @@\n-old\n+new",
+              "replyTo": {
+                "databaseId": 800
+              }
+            }
+          ]
+        },
+        "bodyHTML": "<p>Looks good.</p>"
+      }
+    ]
+  },
+  "timelineItems": {
+    "pageInfo": {
+      "hasNextPage": false
+    },
+    "nodes": [
+      {
+        "__typename": "MergedEvent",
+        "actor": {
+          "login": "dave"
+        },
+        "createdAt": "2026-12-09T10:20:00Z",
+        "commit": {
+          "oid": "cccccccccccccccccccccccccccccccccccccccc"
+        },
+        "mergeRefName": "master"
+      },
+      {
+        "__typename": "ClosedEvent",
+        "actor": {
+          "login": "dave"
+        },
+        "createdAt": "2026-12-09T10:20:00Z",
+        "stateReason": null
+      }
+    ]
+  },
+  "state": "MERGED",
+  "isDraft": false,
+  "bodyHTML": "<p>Bumps hello.</p>",
+  "additions": 3,
+  "deletions": 2,
+  "changedFiles": 2,
+  "labels": {
+    "nodes": [
+      {
+        "name": "10.rebuild-linux: 1-10",
+        "color": "eeffee"
+      },
+      {
+        "name": "6.topic: python",
+        "color": "fef2c0"
+      }
+    ]
+  }
+}
