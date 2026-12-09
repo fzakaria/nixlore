@@ -76,6 +76,11 @@ const (
 	// dateLayout is how the pages write an instant, in UTC.
 	dateLayout = "2006-01-02 15:04"
 
+	// day is the length of a day, and ageInDaysFrom is the age from
+	// which an age is worded in days.
+	day           = 24 * time.Hour
+	ageInDaysFrom = 2 * day
+
 	// shortOIDLength is how much of a commit ID the pages show.
 	shortOIDLength = 12
 )
@@ -106,6 +111,9 @@ type Config struct {
 
 	// Build names the build of the site, shown in the footer.
 	Build string
+
+	// Now is the clock ages are measured against. Nil means time.Now.
+	Now func() time.Time
 }
 
 // Server is the site.
@@ -133,6 +141,12 @@ type site struct {
 
 	// Query is the search the visitor made, shown again in the box.
 	Query string
+
+	// Synced says when the archive was last synced with GitHub: as an
+	// age, and as an instant. Both are empty for a spool that was never
+	// synced.
+	SyncedAge string
+	SyncedAt  string
 }
 
 // New builds a site.
@@ -203,13 +217,49 @@ func (s *Server) Handler() http.Handler {
 
 // site returns what every page knows, for a request.
 func (s *Server) site(query string) site {
-	return site{
+	known := site{
 		List:     s.List.Name,
 		Owner:    s.Owner,
 		Repo:     s.Repo,
 		Build:    s.Build,
 		StyleURL: s.styleURL,
 		Query:    query,
+	}
+
+	// The spool's watermark is when the last sync asked GitHub what had
+	// changed. A spool filled by hand has none, and the page says nothing.
+	mark, ok, err := s.Spool.Watermark()
+	if err != nil || !ok {
+		return known
+	}
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	known.SyncedAge = age(now().Sub(mark))
+	known.SyncedAt = mark.UTC().Format(dateLayout) + " UTC"
+	return known
+}
+
+// age words how long ago something happened, to the nearest unit a reader
+// cares about. An instant in the future, which two clocks that disagree
+// produce, is worded like one in the last minute.
+func age(elapsed time.Duration) string {
+	plural := func(count int, unit string) string {
+		if count == 1 {
+			return "1 " + unit + " ago"
+		}
+		return strconv.Itoa(count) + " " + unit + "s ago"
+	}
+	switch {
+	case elapsed < time.Minute:
+		return "just now"
+	case elapsed < time.Hour:
+		return plural(int(elapsed/time.Minute), "minute")
+	case elapsed < ageInDaysFrom:
+		return plural(int(elapsed/time.Hour), "hour")
+	default:
+		return plural(int(elapsed/day), "day")
 	}
 }
 

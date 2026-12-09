@@ -11,7 +11,10 @@
   <body>
     <header class="top">
       <a class="brand" href="/"><img src="/static/mark.svg" width="24" height="24" alt="" />nixlore</a>
-      <span class="tagline">{{.Owner}}/{{.Repo}} as a mailing list</span>
+      <span class="tagline">
+        {{.Owner}}/{{.Repo}} as a mailing list{{if .SyncedAge}} ·
+        <span class="synced" title="{{.SyncedAt}}">synced {{.SyncedAge}}</span>{{end}}
+      </span>
       <form class="search" action="/{{.List}}/" method="get">
         <input type="search" name="q" value="{{.Query}}" placeholder="search, or a thread number" aria-label="Search" />
         <button type="submit">search</button>
@@ -34,7 +37,8 @@
       </p>
       <p class="fine">
         Not affiliated with NixOS or GitHub. The archive is served by
-        <a href="https://public-inbox.org/README.html">public-inbox</a>.{{if .Build}} <code>{{.Build}}</code>{{end}}
+        <a href="https://public-inbox.org/README.html">public-inbox</a>.{{if .SyncedAt}}
+        Last synced with GitHub <time>{{.SyncedAt}}</time>.{{end}}{{if .Build}} <code>{{.Build}}</code>{{end}}
       </p>
     </footer>
   </body>

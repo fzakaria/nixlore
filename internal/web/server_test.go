@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/fzakaria/nixlore/internal/catalog"
 	"github.com/fzakaria/nixlore/internal/github"
@@ -134,6 +135,9 @@ func (patches) Patch(oid string) (*patch.Patch, error) {
 	}, nil
 }
 
+// syncedAt is when the spool of the site under test was last synced.
+var syncedAt = time.Date(2026, 12, 9, 21, 44, 0, 0, time.UTC)
+
 // testList is the list of the site under test.
 var testList = mail.List{Name: "nixpkgs", Domain: "nixlore.dev"}
 
@@ -183,7 +187,12 @@ func newSite(t *testing.T, content inboxContent) (http.Handler, *upstream) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The last sync started three minutes before the site's clock.
+	if err := store.SetWatermark(syncedAt); err != nil {
+		t.Fatal(err)
+	}
 	site, err := New(Config{
+		Now:      func() time.Time { return syncedAt.Add(3 * time.Minute) },
 		List:     testList,
 		Owner:    "NixOS",
 		Repo:     "nixpkgs",
@@ -378,6 +387,46 @@ func TestSearch(t *testing.T) {
 		t.Errorf("no results: status = %d", status)
 	}
 	mustContain(t, body, "No messages match")
+}
+
+// TestSyncedStamp checks that every page says when the archive was last
+// synced with GitHub, as an age and as an instant. The spool's watermark
+// is three minutes older than the site's clock.
+func TestSyncedStamp(t *testing.T) {
+	handler, _ := newSite(t, inboxImported)
+	for _, path := range []string{"/", "/nixpkgs/4242", "/nixpkgs/?q=hello", "/nixpkgs/999"} {
+		_, _, body := get(t, handler, path)
+		if !strings.Contains(body, "synced 3 minutes ago") || !strings.Contains(body, "2026-12-09 21:44 UTC") {
+			t.Errorf("%s does not say when the archive was synced", path)
+		}
+	}
+}
+
+// TestAge checks how an age is worded at each scale, and that an instant
+// in the future, which a skewed clock produces, reads as just now.
+func TestAge(t *testing.T) {
+	cases := map[time.Duration]string{
+		-time.Minute:     "just now",
+		20 * time.Second: "just now",
+		time.Minute:      "1 minute ago",
+		59 * time.Minute: "59 minutes ago",
+		90 * time.Minute: "1 hour ago",
+		47 * time.Hour:   "47 hours ago",
+		72 * time.Hour:   "3 days ago",
+	}
+	for elapsed, want := range cases {
+		if got := age(elapsed); got != want {
+			t.Errorf("age(%s) = %q, want %q", elapsed, got, want)
+		}
+	}
+}
+
+// TestSearchSubscribe checks that a page of search results offers the
+// search as a feed, which is how a reader follows it.
+func TestSearchSubscribe(t *testing.T) {
+	handler, _ := newSite(t, inboxImported)
+	_, _, body := get(t, handler, "/nixpkgs/?q=dfn%3Apkgs%2Fhello")
+	mustContain(t, body, `href="/nixpkgs/?q=dfn%3Apkgs%2Fhello&amp;x=A"`, "lei q")
 }
 
 // TestNumberQuery checks that typing a thread number into the search box

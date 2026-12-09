@@ -69,6 +69,12 @@ type searchPage struct {
 	// LoreURL is the same search in public-inbox's own interface, which
 	// has the orderings, the paging and the downloads.
 	LoreURL string
+
+	// FeedURL is the search as an Atom feed, for a feed reader to
+	// follow. Origin is the scheme and host of the site, for the
+	// command that follows the search with lei.
+	FeedURL string
+	Origin  string
 }
 
 // search serves the results of a search. public-inbox does the searching.
@@ -79,7 +85,10 @@ func (s *Server) search(writer http.ResponseWriter, request *http.Request, query
 	data := searchPage{
 		site:    s.site(query),
 		LoreURL: lorePrefix + "/" + s.List.Name + "/?" + values.Encode(),
+		Origin:  origin(request),
 	}
+	values.Set(formatParameter, atomFormat)
+	data.FeedURL = "/" + s.List.Name + "/?" + values.Encode()
 
 	entries, err := s.searchUpstream(request, query)
 	if err != nil {
@@ -192,4 +201,14 @@ func entryMessageID(entry atomEntry) (string, bool) {
 		return "<" + last + ">", true
 	}
 	return "", false
+}
+
+// origin is the scheme and host a visitor reached the site under. The
+// proxy in front of the site says which scheme the visitor used.
+func origin(request *http.Request) string {
+	scheme := request.Header.Get(forwardedProtoHeader)
+	if scheme == "" {
+		scheme = "http"
+	}
+	return scheme + "://" + request.Host
 }

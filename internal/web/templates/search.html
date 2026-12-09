@@ -14,6 +14,12 @@
     has the orderings, the paging and the mbox downloads.
     <a href="/lore/{{.List}}/_/text/help/">Search help</a> lists every prefix.
   </p>
+  <p class="fine">
+    To follow this search, give a feed reader <a href="{{.FeedURL}}">its Atom feed</a>, or keep
+    a Maildir of it up to date with
+    <code>lei q -o ~/mail/nixlore -O {{.Origin}}/{{.List}}/ '{{.Query}}'</code> and then
+    <code>lei up ~/mail/nixlore</code>.
+  </p>
 </section>
 
 <ol class="threads">
