@@ -1,0 +1,116 @@
+/* The colors of nixlore, on top of public-inbox's own page.
+ *
+ * public-inbox writes each page as preformatted text with a handful of
+ * classed spans, and this file only colors them. The classes are:
+ *
+ *   .q                quoted text in a reply
+ *   .add .del         added and removed lines of a diff
+ *   .head .hunk .ctx  file header, hunk header and context of a diff
+ */
+:root {
+  color-scheme: light dark;
+  --page: #fbfbfd;
+  --text: #1f2430;
+  --muted: #5b6270;
+  --link: #3b62a8;
+  --visited: #6a4c93;
+  --rule: #d8dce6;
+  --add: #17633a;
+  --add-back: #e3f4e8;
+  --del: #a12323;
+  --del-back: #fbe6e6;
+  --hunk: #6a4c93;
+  --head: #3b62a8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #14161c;
+    --text: #d7dae2;
+    --muted: #8e96a6;
+    --link: #7ebae4;
+    --visited: #b79be0;
+    --rule: #2b303b;
+    --add: #8fd6a4;
+    --add-back: #16291d;
+    --del: #f0a0a0;
+    --del-back: #2e191a;
+    --hunk: #b79be0;
+    --head: #7ebae4;
+  }
+}
+
+body {
+  background: var(--page);
+  color: var(--text);
+  margin: 0 auto;
+  max-width: 110ch;
+  padding: 1.5rem 1rem;
+}
+
+pre {
+  font:
+    13.5px/1.5 ui-monospace,
+    "JetBrains Mono",
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+}
+
+a:link {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:visited {
+  color: var(--visited);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+input,
+textarea {
+  background: var(--page);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: var(--text);
+  font: inherit;
+  padding: 0.2rem 0.4rem;
+}
+
+.q {
+  color: var(--muted);
+}
+
+.add {
+  background: var(--add-back);
+  color: var(--add);
+}
+
+.del {
+  background: var(--del-back);
+  color: var(--del);
+}
+
+.head {
+  color: var(--head);
+  font-weight: 600;
+}
+
+.hunk {
+  color: var(--hunk);
+}
+
+.ctx {
+  color: var(--text);
+}

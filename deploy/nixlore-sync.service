@@ -1,0 +1,14 @@
+# systemd unit for one sync of nixlore: fetch what changed on GitHub since
+# the last sync, convert it to mail, and import it.
+# /etc/nixlore/github.env is managed by hand and holds GITHUB_TOKEN=...
+[Unit]
+Description=nixlore, one sync from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nixlore
+Group=nixlore
+EnvironmentFile=/etc/nixlore/github.env
+ExecStart=/opt/nixlore/bin/nixlore-inbox sync /var/lib/nixlore

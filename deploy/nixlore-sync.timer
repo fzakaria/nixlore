@@ -1,0 +1,11 @@
+# Runs nixlore-sync.service every ten minutes. A sync that is still running
+# when the next is due is not started twice: systemd waits for the first.
+[Unit]
+Description=nixlore, sync from GitHub every ten minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
