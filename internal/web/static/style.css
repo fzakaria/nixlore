@@ -150,6 +150,16 @@ h2 {
   font-size: 0.9rem;
 }
 
+/* The age of the last sync. A pointer held over the age shows the
+   instant, and the dotted line is the only sign of that: the cursor
+   stays as it is. The age moves to the next line whole. */
+.synced {
+  cursor: inherit;
+  white-space: nowrap;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
 .search {
   display: flex;
   gap: 0.4rem;
@@ -622,6 +632,12 @@ h2 {
   color: var(--add);
 }
 
+/* A link that shows its own address may break anywhere, so that a long
+   address does not run off a narrow screen. */
+.address {
+  overflow-wrap: anywhere;
+}
+
 footer {
   border-top: 1px solid var(--rule);
   color: var(--muted);
@@ -633,4 +649,14 @@ footer {
 
 footer p {
   margin: 0.25rem 0;
+}
+
+/* The store path of the build, on one line at any width. A store path
+   is about 60 characters of a font 0.6em wide, so a size of 2.5vw keeps
+   the line within nine tenths of a narrow screen. */
+footer .build {
+  font-size: min(0.75rem, 2.5vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

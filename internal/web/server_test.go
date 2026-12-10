@@ -150,6 +150,9 @@ const (
 	inboxEmpty
 )
 
+// testBuild is the build the site of the tests is configured with.
+const testBuild = "/nix/store/00000000000000000000000000000000-nixlore-0.1.0"
+
 // newSite builds a site over a spool that holds the pull request and the
 // issue of internal/github/testdata, and returns the site's handler with
 // the stand-in for public-inbox behind it. With inboxImported the
@@ -198,6 +201,7 @@ func newSite(t *testing.T, content inboxContent) (http.Handler, *upstream) {
 		Repo:     "nixpkgs",
 		Spool:    store,
 		Upstream: target,
+		Build:    testBuild,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -389,16 +393,33 @@ func TestSearch(t *testing.T) {
 	mustContain(t, body, "No messages match")
 }
 
-// TestSyncedStamp checks that every page says when the archive was last
-// synced with GitHub, as an age and as an instant. The spool's watermark
+// TestSyncedStamp checks that every page says once when the archive was
+// last synced with GitHub: as an age in the bar at the top, with the
+// instant as the text a pointer shows over the age. The spool's watermark
 // is three minutes older than the site's clock.
 func TestSyncedStamp(t *testing.T) {
 	handler, _ := newSite(t, inboxImported)
+	const stamp = `<span class="synced" title="2026-12-09 21:44 UTC">synced 3 minutes ago</span>`
 	for _, path := range []string{"/", "/nixpkgs/4242", "/nixpkgs/?q=hello", "/nixpkgs/999"} {
 		_, _, body := get(t, handler, path)
-		if !strings.Contains(body, "synced 3 minutes ago") || !strings.Contains(body, "2026-12-09 21:44 UTC") {
+		if !strings.Contains(body, stamp) {
 			t.Errorf("%s does not say when the archive was synced", path)
 		}
+		if strings.Contains(body, "Last synced") {
+			t.Errorf("%s says a second time when the archive was synced", path)
+		}
+	}
+}
+
+// TestBuildStamp checks that the footer names the build of the site in a
+// paragraph of its own. A build is named by a store path, which is too
+// long to share a line with other text on a phone. The site here is
+// configured with a store path as its build.
+func TestBuildStamp(t *testing.T) {
+	handler, _ := newSite(t, inboxImported)
+	_, _, body := get(t, handler, "/")
+	if !strings.Contains(body, `<p class="build"><code>`+testBuild+`</code></p>`) {
+		t.Error("the footer does not name the build in a paragraph of its own")
 	}
 }
 

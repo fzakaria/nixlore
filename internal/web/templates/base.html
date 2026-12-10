@@ -37,9 +37,9 @@
       </p>
       <p class="fine">
         Not affiliated with NixOS or GitHub. The archive is served by
-        <a href="https://public-inbox.org/README.html">public-inbox</a>.{{if .SyncedAt}}
-        Last synced with GitHub <time>{{.SyncedAt}}</time>.{{end}}{{if .Build}} <code>{{.Build}}</code>{{end}}
-      </p>
+        <a href="https://public-inbox.org/README.html">public-inbox</a>.
+      </p>{{if .Build}}
+      <p class="build"><code>{{.Build}}</code></p>{{end}}
     </footer>
   </body>
 </html>
