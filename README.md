@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://nixlore.exe.xyz">nixlore.exe.xyz</a>
+  <a href="https://nixlore.dev">nixlore.dev</a>
 </p>
 
 <p align="center">
@@ -53,13 +53,13 @@ From a terminal, the archive speaks what lore speaks:
 
 ```console
 # One pull request as an mbox, applied to a checkout of nixpkgs.
-$ b4 am -o- https://nixlore.exe.xyz/nixpkgs/599895@nixpkgs.nixlore.dev | git am
+$ b4 am -o- https://nixlore.dev/nixpkgs/599895@nixpkgs.nixlore.dev | git am
 
 # A search, kept up to date in a local Maildir.
-$ lei q -o ~/mail/hello -O https://nixlore.exe.xyz/nixpkgs/ dfn:pkgs/by-name/he/hello
+$ lei q -o ~/mail/hello -O https://nixlore.dev/nixpkgs/ dfn:pkgs/by-name/he/hello
 
 # The whole archive.
-$ public-inbox-clone https://nixlore.exe.xyz/nixpkgs/
+$ public-inbox-clone https://nixlore.dev/nixpkgs/
 ```
 
 Stock public-inbox pages stay reachable under `/lore/`.

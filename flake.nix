@@ -44,7 +44,7 @@
           }
         );
 
-        # Deploy the bundle over SSH (`nix run .#deploy -- nixlore.exe.xyz https://nixlore.exe.xyz`).
+        # Deploy the bundle over SSH (`nix run .#deploy -- nixlore.exe.xyz https://nixlore.dev`).
         deploy = app (
           import ./nix/deploy.nix {
             inherit pkgs;
