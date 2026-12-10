@@ -85,7 +85,7 @@
       {{if .Verdict}}<span class="verdict {{.VerdictClass}}">{{.Verdict}}</span>{{else if eq .Kind "review"}}<span class="verdict">reviewed</span>{{end}}
       <time>{{date .At}}</time>
       <span class="links">
-        <a href="#{{.Anchor}}">link</a> · <a href="{{.GitHubURL}}">GitHub</a>{{if .RawURL}} · <a href="{{.RawURL}}">raw</a>{{end}}
+        <a href="#{{.Anchor}}" title="A link to this message on this page">permalink</a> · <a href="{{.GitHubURL}}">GitHub</a>{{if .RawURL}} · <a href="{{.RawURL}}">raw</a>{{end}}
       </span>
     </header>
     {{if .HTML}}<div class="body markdown">{{.HTML}}</div>{{else if .Text}}<pre class="body plain">{{.Text}}</pre>{{end}}
@@ -95,7 +95,7 @@
         {{.Path}}{{if .ReplyTo}} · <a href="#{{.ReplyTo}}">in reply to</a>{{end}}
         <span class="links">
           <a class="who" href="{{userURL .Login}}">{{.Login}}</a> <time>{{date .At}}</time> ·
-          <a href="#{{.Anchor}}">link</a> · <a href="{{.GitHubURL}}">GitHub</a> · <a href="{{.RawURL}}">raw</a>
+          <a href="#{{.Anchor}}" title="A link to this message on this page">permalink</a> · <a href="{{.GitHubURL}}">GitHub</a> · <a href="{{.RawURL}}">raw</a>
         </span>
       </div>
       {{if .Hunk}}<pre class="diff">{{range .Hunk}}<span class="{{.Kind}}">{{.Text}}</span>{{end}}</pre>{{end}}
