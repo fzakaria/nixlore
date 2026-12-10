@@ -126,6 +126,10 @@ type itemView struct {
 	CommitURL string
 }
 
+// commitsSuffix follows the address of a pull request on GitHub to list
+// its commits.
+const commitsSuffix = "/commits"
+
 // threadPage is the data of a thread's page.
 type threadPage struct {
 	site
@@ -149,6 +153,15 @@ type threadPage struct {
 	Text    string
 	Patches []patchView
 	Items   []itemView
+
+	// MorePatches says that the pull request has more commits than the
+	// archive holds, and CommitsURL is where GitHub lists them all.
+	MorePatches bool
+	CommitsURL  string
+
+	// Cut names what else of the thread the archive holds only the
+	// first part of, such as "reviews".
+	Cut []string
 }
 
 // notFoundPage is the data of the page for a thread the spool lacks.
@@ -245,6 +258,17 @@ func (s *Server) threadPage(ctx context.Context, t *thread.Thread) threadPage {
 	}
 
 	page.Patches = s.patches(ctx, t)
+
+	// What GitHub cut short. The commits are said where the patches
+	// are, and the rest in one note.
+	for _, name := range t.Truncated {
+		if name == thread.TruncatedCommits {
+			page.MorePatches = true
+			page.CommitsURL = page.GitHubURL + commitsSuffix
+			continue
+		}
+		page.Cut = append(page.Cut, name)
+	}
 	page.Items = append(page.Items, s.comments(t)...)
 	page.Items = append(page.Items, s.reviews(t)...)
 	page.Items = append(page.Items, s.events(t)...)

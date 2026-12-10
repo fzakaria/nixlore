@@ -27,16 +27,22 @@
   {{if .HTML}}<div class="body markdown">{{.HTML}}</div>{{else if .Text}}<pre class="body plain">{{.Text}}</pre>{{else}}<p class="body empty">No description.</p>{{end}}
 </article>
 
-{{if .Thread.Truncated}}
+{{if .Cut}}
 <p class="notice">
-  GitHub returned only the first page of this thread's {{range $index, $name := .Thread.Truncated}}{{if $index}}, {{end}}{{$name}}{{end}}.
-  The rest is on GitHub.
+  The archive holds only the first part of this thread's {{range $index, $name := .Cut}}{{if $index}}, {{end}}{{$name}}{{end}}.
+  The rest is <a href="{{.GitHubURL}}">on GitHub</a>.
 </p>
 {{end}}
 
 {{if .Patches}}
 <section class="patches">
-  <h2>{{len .Patches}} {{if eq (len .Patches) 1}}patch{{else}}patches{{end}}</h2>
+  <h2>{{if .MorePatches}}The first {{end}}{{len .Patches}} {{if eq (len .Patches) 1}}patch{{else}}patches{{end}}</h2>
+  {{if .MorePatches}}
+  <p class="notice">
+    This pull request has more commits than the archive holds. The rest are
+    <a href="{{.CommitsURL}}">on GitHub</a>.
+  </p>
+  {{end}}
   {{range .Patches}}
   {{$patch := .}}
   <details class="patch" id="{{.Anchor}}"{{if .Open}} open{{end}}>

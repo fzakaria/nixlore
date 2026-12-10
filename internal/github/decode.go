@@ -19,7 +19,7 @@ const (
 
 // The names Thread.Truncated uses for the connections of a thread.
 const (
-	connectionCommits        = "commits"
+	connectionCommits        = thread.TruncatedCommits
 	connectionComments       = "comments"
 	connectionReviews        = "reviews"
 	connectionReviewComments = "review comments"

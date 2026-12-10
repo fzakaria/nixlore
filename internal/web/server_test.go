@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -159,6 +160,13 @@ const testBuild = "/nix/store/00000000000000000000000000000000-nixlore-0.1.0"
 // stand-in serves the mbox of each thread.
 func newSite(t *testing.T, content inboxContent) (http.Handler, *upstream) {
 	t.Helper()
+	return newSiteFrom(t, content, func(raw []byte) []byte { return raw })
+}
+
+// newSiteFrom is newSite with a say in the fixtures: edit gets the JSON of
+// each thread as GitHub answered and returns what the spool stores.
+func newSiteFrom(t *testing.T, content inboxContent, edit func(raw []byte) []byte) (http.Handler, *upstream) {
+	t.Helper()
 	store, err := spool.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +179,7 @@ func newSite(t *testing.T, content inboxContent) (http.Handler, *upstream) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		raw = edit(raw)
 		decoded, err := github.Decode("NixOS", "nixpkgs", raw)
 		if err != nil {
 			t.Fatal(err)
@@ -514,5 +523,33 @@ func TestHome(t *testing.T) {
 	_, _, merged := get(t, handler, "/?state=merged")
 	if !strings.Contains(merged, `href="/nixpkgs/4242"`) || strings.Contains(merged, `href="/nixpkgs/17"`) {
 		t.Error("the filter by state does not keep exactly the merged pull request")
+	}
+}
+
+// TestThreadMoreCommits checks that the page of a pull request with more
+// commits than the archive holds says so where the patches are: in the
+// heading over them and in a note that links to GitHub. GitHub's answer in
+// the fixture is edited to say that the commits go on past the first page.
+func TestThreadMoreCommits(t *testing.T) {
+	const onePage, cut = `"commits":{"pageInfo":{"hasNextPage":false}`, `"commits":{"pageInfo":{"hasNextPage":true}`
+	handler, _ := newSiteFrom(t, inboxImported, func(raw []byte) []byte {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Replace(compact.Bytes(), []byte(onePage), []byte(cut), 1)
+	})
+	_, _, body := get(t, handler, "/nixpkgs/4242")
+	mustContain(t, body,
+		"<h2>The first 2 patches</h2>",
+		"This pull request has more commits than the archive holds.",
+		`<a href="https://github.com/NixOS/nixpkgs/pull/4242/commits">`,
+	)
+
+	// A pull request the archive holds whole says neither.
+	whole, _ := newSite(t, inboxImported)
+	_, _, body = get(t, whole, "/nixpkgs/4242")
+	if strings.Contains(body, "more commits than") || strings.Contains(body, "The first 2 patches") {
+		t.Error("a whole pull request is said to be cut short")
 	}
 }

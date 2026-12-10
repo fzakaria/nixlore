@@ -71,6 +71,10 @@ type Label struct {
 // The API returns no author for such an account.
 const GhostLogin = "ghost"
 
+// TruncatedCommits is the name Thread.Truncated holds for a pull request
+// with more commits than the fetcher took.
+const TruncatedCommits = "commits"
+
 // Thread is one issue or pull request with everything said in it.
 type Thread struct {
 	Owner     string
