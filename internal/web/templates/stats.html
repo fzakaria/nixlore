@@ -1,0 +1,117 @@
+{{define "title"}}Statistics · nixlore{{end}}
+{{define "marks"}}
+  <title>{{.Title}}</title>
+  <rect class="hit" x="{{.SlotX}}" y="{{.Top}}" width="{{.SlotWidth}}" height="{{.PlotHeight}}"/>
+  {{range .Segments}}<path class="series-{{.Series}}" d="{{.Path}}"/>{{end}}
+  {{if .Cap}}<text class="cap" x="{{.Center}}" y="{{.CapY}}" text-anchor="middle">{{.Cap}}</text>{{end}}
+  {{if .Label}}<text class="tick" x="{{.Center}}" y="{{.LabelY}}" text-anchor="middle">{{.Label}}</text>{{end}}
+{{end}}
+{{define "columns"}}
+<div class="chart">
+  <svg viewBox="0 0 {{.Width}} {{.Height}}" role="img">
+    {{range .Ticks}}
+    <line class="grid" x1="{{$.Left}}" x2="{{$.Right}}" y1="{{.Y}}" y2="{{.Y}}"/>
+    <text class="tick" x="{{$.TickX}}" y="{{.Y}}" dy="0.32em" text-anchor="end">{{.Label}}</text>
+    {{end}}
+    {{range .Columns}}
+    {{if .URL}}<a class="column" href="{{.URL}}">{{template "marks" (mark . $)}}</a>{{else}}<g class="column">{{template "marks" (mark . $)}}</g>{{end}}
+    {{end}}
+  </svg>
+</div>
+{{end}}
+{{define "content"}}
+<article class="guide wide">
+  <h1>The archive in numbers</h1>
+  <p class="lead">
+    What the archive holds of {{.Owner}}/{{.Repo}}, counted by the year and the month a thread
+    was opened in. The numbers cover threads <a href="/{{.List}}/{{.Summary.Lowest}}">#{{.Summary.Lowest}}</a>
+    to <a href="/{{.List}}/{{.Summary.Highest}}">#{{.Summary.Highest}}</a>, and change as the
+    archive grows.
+  </p>
+
+  <dl class="tiles">
+    {{range .Tiles}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
+  </dl>
+
+  <h2 id="opened">Threads opened each month</h2>
+  <p class="legend">
+    <span><i class="swatch series-1"></i>pull requests</span>
+    <span><i class="swatch series-2"></i>issues</span>
+    <span class="hint">A column leads to the threads of its month.</span>
+  </p>
+  {{template "columns" .Opened}}
+
+  {{if .MergeTime.Columns}}
+  <h2 id="merge">Median time to merge, in {{.MergeUnit}}</h2>
+  <p>
+    Half of the merged pull requests opened in a year were merged within this time of being
+    opened.
+  </p>
+  {{template "columns" .MergeTime}}
+  {{end}}
+
+  {{if .BotShare.Columns}}
+  <h2 id="bot">Pull requests opened by {{.Bot}}, in percent</h2>
+  <p>
+    <a href="{{userURL .Bot}}">{{.Bot}}</a> is the account that opens the automatic version
+    updates.
+  </p>
+  {{template "columns" .BotShare}}
+  {{end}}
+
+  <h2 id="years">By year</h2>
+  <p>Each row counts the threads opened in that year.</p>
+  <div class="scroll">
+    <table class="years">
+      <thead>
+        <tr>
+          <th scope="col">Year</th>
+          <th scope="col">Pull requests</th>
+          <th scope="col">Merged</th>
+          <th scope="col">Median time to merge</th>
+          <th scope="col">Opened by {{.Bot}}</th>
+          <th scope="col">Issues</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Years}}
+        <tr>
+          <th scope="row">{{.Year}}</th>
+          <td>{{count .Pulls}}</td>
+          <td>{{if .Pulls}}{{percent .MergedShare}}{{end}}</td>
+          <td>{{if .Timed}}{{span .MergeMedian}}{{end}}</td>
+          <td>{{if .Pulls}}{{percent .BotShare}}{{end}}</td>
+          <td>{{count .Issues}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="months">By month</h2>
+  <p>The threads opened in each month. A number leads to those threads.</p>
+  <div class="scroll">
+    <table class="years months">
+      <thead>
+        <tr>
+          <th scope="col">Year</th>
+          {{range .MonthNames}}<th scope="col">{{.}}</th>{{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Years}}
+        <tr>
+          <th scope="row">{{.Year}}</th>
+          {{range .Months}}<td>{{if .Count}}<a href="{{.URL}}">{{count .Count}}</a>{{end}}</td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="fine">
+    The time to merge is known for the pull requests whose merge the archive recorded. The page
+    counts threads and does not rank people.
+  </p>
+</article>
+{{end}}

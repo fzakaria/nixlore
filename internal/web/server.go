@@ -94,6 +94,7 @@ const (
 	pageHelp     = "help"
 	pageClone    = "clone"
 	pagePerson   = "person"
+	pageStats    = "stats"
 )
 
 // Config is what a site is built from.
@@ -128,7 +129,13 @@ type Server struct {
 	styleURL string
 
 	// The catalog is loaded again when its file changes.
-	catalogMutex   sync.Mutex
+	catalogMutex sync.Mutex
+
+	// summaryOf is the catalog the held summary was counted from. The
+	// statistics page counts a catalog once for each load.
+	summaryMutex   sync.Mutex
+	summaryOf      *catalog.Catalog
+	summaryHeld    *summary
 	catalogLoaded  *catalog.Catalog
 	catalogStamp   string
 	catalogChecked time.Time
@@ -158,7 +165,7 @@ func New(config Config) (*Server, error) {
 	server.client = &http.Client{Timeout: searchTimeout}
 
 	// Each page is the base template with the page's own blocks.
-	for _, page := range []string{pageHome, pageThread, pageSearch, pageNotFound, pageHelp, pageClone, pagePerson} {
+	for _, page := range []string{pageHome, pageThread, pageSearch, pageNotFound, pageHelp, pageClone, pagePerson, pageStats} {
 		parsed, err := template.New("base.html").Funcs(templateFuncs).ParseFS(assets, "templates/base.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s page: %w", page, err)
@@ -203,6 +210,9 @@ func (s *Server) Handler() http.Handler {
 	// The two guides: how to search, and how to take the archive away.
 	mux.HandleFunc("GET "+helpPath, s.help)
 	mux.HandleFunc("GET "+clonePath, s.clone)
+
+	// The archive counted by year and month.
+	mux.HandleFunc("GET "+statsPath, s.stats)
 
 	// The page of a GitHub account.
 	mux.HandleFunc("GET "+personPrefix+"{"+loginValue+"}", s.person)
@@ -406,5 +416,17 @@ var templateFuncs = template.FuncMap{
 	"userURL": personURL,
 	// labelURL is the listing of the threads with a label.
 	"labelURL": labelURL,
-	"login":    login,
+	// count writes a whole number with commas, span a duration and
+	// percent a share.
+	"count": count,
+	"span":  spanText,
+	"percent": func(share float64) string {
+		return decimal(roundTenth(share)) + "%"
+	},
+	// mark hands a column to the template that draws it, with the
+	// measures of the chart the column is part of.
+	"mark": func(column chartColumn, chart columnChart) markView {
+		return markView{chartColumn: column, Top: chart.Top, PlotHeight: round(chart.Baseline - chart.Top), LabelY: chart.LabelY}
+	},
+	"login": login,
 }
