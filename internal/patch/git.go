@@ -34,6 +34,13 @@ const (
 	// that carried them whole would spend most of its disk on them.
 	DefaultMaxBytes = 256 * 1024
 
+	// DefaultMaxFiles is the number of changed files past which a commit
+	// is not turned into a diff at all. The largest commits of nixpkgs
+	// that anyone reads as a patch touch a few hundred files. A commit
+	// far over that is a reformat of the tree, or the first commit of a
+	// repository without shared history, which adds every file there is.
+	DefaultMaxFiles = 2000
+
 	// subjectPrefix is what git format-patch puts before a subject.
 	subjectPrefix = "[PATCH] "
 
@@ -51,6 +58,10 @@ const (
 	// for a commit with one parent: the commit and the parent. A merge
 	// prints more.
 	fieldsOfSingleParent = 2
+
+	// tooManyFilesNotice is the body, after the commit message, of a
+	// patch whose commit changes more files than the limit.
+	tooManyFilesNotice = "---\n[nixlore: this commit changes %d files, too many to show as a patch.]\n"
 
 	// truncationNotice replaces the hunks of a patch over the size limit.
 	truncationNotice = "[nixlore: this patch is %d bytes, so its hunks are left out. The file headers below are complete.]\n\n"
@@ -89,6 +100,10 @@ type Git struct {
 	// MaxBytes is the size past which a patch loses its hunks. Zero
 	// means DefaultMaxBytes.
 	MaxBytes int
+
+	// MaxFiles is the number of changed files past which a commit is
+	// not turned into a diff. Zero means DefaultMaxFiles.
+	MaxFiles int
 }
 
 // lazyFetch says whether a git command may fetch an object the repository
@@ -214,6 +229,49 @@ func (g Git) held(oids []string) (present, absent []string, err error) {
 	return present, absent, nil
 }
 
+// rawChange is the content of one changed file before and after a commit,
+// as two object IDs. A side that has no content to fetch is empty: the
+// file did not exist on that side, or is a submodule, whose ID names a
+// commit of another repository.
+type rawChange [2]string
+
+// rawDiffs returns, for each of the commits, the files the commit changes
+// against its first parent. A commit without a parent changes every file
+// it holds. git reads only trees for a raw diff, so rawDiffs works in a
+// repository without file contents.
+func (g Git) rawDiffs(commits []string) (map[string][]rawChange, error) {
+	raw, err := g.runInput(lazyFetchOff, commits, "diff-tree", "--stdin", "--root", "-r", "--raw", "--no-renames", "--no-abbrev")
+	if err != nil {
+		return nil, err
+	}
+
+	// The output is the ID of a commit on a line of its own, then one
+	// line per changed file:
+	// ":<old mode> <new mode> <old ID> <new ID> <status>\t<path>"
+	changes := map[string][]rawChange{}
+	current := ""
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if !strings.HasPrefix(line, rawDiffPrefix) {
+			current = strings.TrimSpace(line)
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < rawDiffFields || current == "" {
+			continue
+		}
+		modes := [2]string{strings.TrimPrefix(fields[0], rawDiffPrefix), fields[1]}
+		change := rawChange{fields[2], fields[3]}
+		for side := range change {
+			hasContent := modes[side] != submoduleMode && strings.Trim(change[side], "0") != ""
+			if !hasContent {
+				change[side] = ""
+			}
+		}
+		changes[current] = append(changes[current], change)
+	}
+	return changes, nil
+}
+
 // Prefetch fetches from the remote, in one round trip, the file contents
 // that the patches of the commits need and the repository lacks. Commits
 // the repository does not hold are passed over.
@@ -229,32 +287,26 @@ func (g Git) Prefetch(remote string, oids []string) error {
 	}
 
 	// The raw diff of a commit names the contents of every file the
-	// commit changes, before and after. git reads only trees for it.
-	raw, err := g.runInput(lazyFetchOff, commits, "diff-tree", "--stdin", "-r", "--raw", "--no-renames", "--no-commit-id", "--no-abbrev")
+	// commit changes, before and after. A commit over the limit on
+	// files gets no patch, so its contents are not fetched.
+	changes, err := g.rawDiffs(commits)
 	if err != nil {
 		return err
 	}
 	seen := map[string]bool{}
 	var blobs []string
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		// ":<old mode> <new mode> <old ID> <new ID> <status>\t<path>"
-		fields := strings.Fields(line)
-		if len(fields) < rawDiffFields || !strings.HasPrefix(fields[0], rawDiffPrefix) {
+	for _, commit := range commits {
+		if len(changes[commit]) > g.maxFiles() {
 			continue
 		}
-		sides := []struct{ mode, oid string }{
-			{strings.TrimPrefix(fields[0], rawDiffPrefix), fields[2]},
-			{fields[1], fields[3]},
-		}
-		for _, side := range sides {
-			// A side that does not exist has no content, and the ID
-			// of a submodule names a commit of another repository.
-			isContent := side.mode != submoduleMode && strings.Trim(side.oid, "0") != ""
-			if !isContent || seen[side.oid] {
-				continue
+		for _, change := range changes[commit] {
+			for _, oid := range change {
+				if oid == "" || seen[oid] {
+					continue
+				}
+				seen[oid] = true
+				blobs = append(blobs, oid)
 			}
-			seen[side.oid] = true
-			blobs = append(blobs, side.oid)
 		}
 	}
 
@@ -297,10 +349,24 @@ func (g Git) Patch(oid string) (*Patch, error) {
 		return nil, fmt.Errorf("%s: %w", oid, ErrMerge)
 	}
 
+	// A commit that changes too many files is written as its message
+	// alone. git reads only trees to count the files, and "show" with
+	// the mail format writes what format-patch writes before the diff.
+	changes, err := g.rawDiffs([]string{oid})
+	if err != nil {
+		return nil, err
+	}
+	files := len(changes[oid])
+	tooManyFiles := files > g.maxFiles()
+	arguments := []string{"format-patch", "-1", "--stdout", "--no-signature", "--no-renames", oid}
+	if tooManyFiles {
+		arguments = []string{"show", "--no-patch", "--format=email", oid}
+	}
+
 	// format-patch writes the commit as one mail. The commit and its
 	// parent are in the repository, so all git can lack is the content
 	// of the files the commit changes.
-	output, err := g.runWith(lazyFetchFiles, "format-patch", "-1", "--stdout", "--no-signature", "--no-renames", oid)
+	output, err := g.runWith(lazyFetchFiles, arguments...)
 	if err != nil {
 		return nil, err
 	}
@@ -320,9 +386,17 @@ func (g Git) Patch(oid string) (*Patch, error) {
 
 	found := &Patch{OID: oid}
 	found.Subject = strings.TrimPrefix(decodeHeader(message.Header.Get("Subject")), subjectPrefix)
-	found.Paths = paths(string(body))
-	found.Body = limit(string(body), g.maxBytes())
-	found.Truncated = len(body) > g.maxBytes()
+	switch {
+	case tooManyFiles:
+		// The files are not named: a commit that touches everything
+		// would answer every search by file.
+		found.Body = strings.TrimRight(string(body), "\n") + "\n" + fmt.Sprintf(tooManyFilesNotice, files)
+		found.Truncated = true
+	default:
+		found.Paths = paths(string(body))
+		found.Body = limit(string(body), g.maxBytes())
+		found.Truncated = len(body) > g.maxBytes()
+	}
 
 	// A date git cannot be parsed back from is left zero; the converter
 	// dates a patch by its pull request anyway.
@@ -339,6 +413,14 @@ func (g Git) Patch(oid string) (*Patch, error) {
 	}
 	found.Author = Author{Name: address.Name, Email: address.Address}
 	return found, nil
+}
+
+// maxFiles is the limit on changed files that is in force.
+func (g Git) maxFiles() int {
+	if g.MaxFiles > 0 {
+		return g.MaxFiles
+	}
+	return DefaultMaxFiles
 }
 
 // maxBytes is the size limit in force.

@@ -294,3 +294,73 @@ func TestPrefetchNothingMissing(t *testing.T) {
 		t.Errorf("prefetch in a full repository: %v", err)
 	}
 }
+
+// TestGitPatchTooManyFiles checks that a commit which changes more files
+// than the limit is never turned into a diff: the patch keeps the commit
+// message, says how many files changed, names none of them, and is marked
+// truncated. A pull request made from a repository with no shared history
+// has a first commit that adds every file of nixpkgs, and each such patch
+// would otherwise match every search by file. The commits here change
+// three files against a limit of two, once as a root commit.
+func TestGitPatchTooManyFiles(t *testing.T) {
+	three := map[string]string{"a": "a\n", "b": "b\n", "c": "c\n"}
+	repo := newRepository(t)
+	root := repo.commit("everything at once\n\nAll of it.", three)
+	later := repo.commit("everything again", map[string]string{"a": "2\n", "b": "2\n", "c": "2\n"})
+	source := Git{Dir: repo.dir, MaxFiles: 2}
+
+	for _, oid := range []string{root, later} {
+		got, err := source.Patch(oid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.Truncated {
+			t.Errorf("%s: the patch does not say it was truncated", oid)
+		}
+		if strings.Contains(got.Body, "diff --git") || len(got.Paths) != 0 {
+			t.Errorf("%s: the patch names files: %q", oid, got.Body)
+		}
+		if !strings.Contains(got.Body, "changes 3 files") {
+			t.Errorf("%s: body does not count the files: %q", oid, got.Body)
+		}
+		if got.Author.Email != "zoe@example.org" || !strings.HasPrefix(got.Subject, "everything") {
+			t.Errorf("%s: author %+v, subject %q", oid, got.Author, got.Subject)
+		}
+	}
+
+	// The message of the commit is kept.
+	got, _ := source.Patch(root)
+	if !strings.Contains(got.Body, "All of it.") {
+		t.Errorf("body lost the commit message: %q", got.Body)
+	}
+
+	// A commit at the limit is a patch like any other.
+	small := repo.commit("two files", map[string]string{"a": "3\n", "b": "3\n"})
+	if got, err := source.Patch(small); err != nil || got.Truncated || len(got.Paths) != 2 {
+		t.Errorf("a commit at the limit: %+v, %v", got, err)
+	}
+}
+
+// TestPrefetchSkipsTooManyFiles checks that a prefetch does not fetch the
+// files of a commit over the limit, whose patch will not be made. The
+// blobless clone holds a pull request that changes three files against a
+// limit of two, and after the prefetch the files are still missing.
+func TestPrefetchSkipsTooManyFiles(t *testing.T) {
+	remote := newRepository(t)
+	remote.commit("the base", map[string]string{"a": "one\n"})
+	oid := remote.commit("too much", map[string]string{"a": "two\n", "b": "two\n", "c": "two\n"})
+	remote.git("update-ref", "refs/pull/7/head", oid)
+	local := newBloblessClone(t, remote)
+	source := Git{Dir: local.dir, MaxFiles: 2}
+	if err := source.FetchPulls("origin", []int{7}); err != nil {
+		t.Fatal(err)
+	}
+	before := local.git("rev-list", "--objects", "--missing=print", oid)
+
+	if err := source.Prefetch("origin", []string{oid}); err != nil {
+		t.Fatal(err)
+	}
+	if after := local.git("rev-list", "--objects", "--missing=print", oid); after != before {
+		t.Error("the prefetch fetched files of a commit over the limit")
+	}
+}

@@ -52,7 +52,7 @@
     <p class="notice">{{.Notice}}</p>
     {{else}}
     {{if .Parsed.Message}}<pre class="message">{{.Parsed.Message}}</pre>{{end}}
-    {{if .Truncated}}<p class="notice">This patch is too large to show. The file list is complete; the changes are on GitHub.</p>{{end}}
+    {{if .Truncated}}<p class="notice">This patch is too large to show in full. The changes are on GitHub.</p>{{end}}
     {{range .Parsed.Files}}
     <div class="file">
       <div class="path">
