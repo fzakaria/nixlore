@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -128,5 +129,185 @@ func TestCurrent(t *testing.T) {
 	}
 	if loaded.Current(8, day(1)) {
 		t.Error("a thread the catalog lacks is current")
+	}
+}
+
+// numbers lists the thread numbers of entries, in order.
+func numbers(entries []Entry) []int {
+	listed := make([]int, 0, len(entries))
+	for _, held := range entries {
+		listed = append(listed, held.Number)
+	}
+	return listed
+}
+
+// load appends entries to a new catalog file and loads the file.
+func load(t *testing.T, entries ...Entry) *Catalog {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "catalog.jsonl")
+	for _, appended := range entries {
+		if err := Append(path, appended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loaded
+}
+
+// TestFromThreadClosedAt checks that an entry records when a thread was
+// last merged or closed, and records nothing for a thread that is open
+// again. Each thread here carries the events of a close and a reopen.
+func TestFromThreadClosedAt(t *testing.T) {
+	closed := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	events := []thread.Event{
+		{Kind: thread.EventClosed, At: closed.AddDate(0, 0, -2)},
+		{Kind: thread.EventReopened, At: closed.AddDate(0, 0, -1)},
+		{Kind: thread.EventMerged, At: closed},
+	}
+	merged := FromThread(&thread.Thread{Number: 7, State: thread.StateMerged, Events: events})
+	if !merged.ClosedAt.Equal(closed) {
+		t.Errorf("a merged thread closed at %v, want %v", merged.ClosedAt, closed)
+	}
+	open := FromThread(&thread.Thread{Number: 8, State: thread.StateOpen, Events: events[:2]})
+	if !open.ClosedAt.IsZero() {
+		t.Errorf("an open thread closed at %v", open.ClosedAt)
+	}
+}
+
+// TestLoadKeepsNewest checks that the line with the later update wins
+// when a thread has several lines, whichever order the lines are in. A
+// refresh of old entries runs beside the fetcher, and a refreshed line may
+// land after the line of a newer fetch. Between two lines of the same
+// update the later line wins, which is how a refresh replaces an entry.
+func TestLoadKeepsNewest(t *testing.T) {
+	newer := entry(1, thread.KindIssue, 9)
+	newer.Title = "newer"
+	stale := entry(1, thread.KindIssue, 4)
+	stale.Title = "stale"
+	refreshed := newer
+	refreshed.Title = "refreshed"
+
+	if got, _ := load(t, newer, stale).Get(1); got.Title != "newer" {
+		t.Errorf("a stale line replaced a newer one: %q", got.Title)
+	}
+	if got, _ := load(t, newer, refreshed).Get(1); got.Title != "refreshed" {
+		t.Errorf("a later line of the same update did not win: %q", got.Title)
+	}
+}
+
+// TestListFilters checks the filters of a listing one at a time: the
+// author without regard to case, a label, and the month a thread was
+// opened in. The catalog holds three threads that differ in each.
+func TestListFilters(t *testing.T) {
+	december := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	first := entry(1, thread.KindIssue, 1)
+	first.Author, first.CreatedAt = "Alice", december.AddDate(0, -1, 3)
+	second := entry(2, thread.KindPullRequest, 2)
+	second.Author, second.CreatedAt, second.Labels = "bob", december.AddDate(0, 0, 4), []string{"6.topic: python"}
+	third := entry(3, thread.KindPullRequest, 3)
+	third.Author, third.CreatedAt = "alice", december.AddDate(0, 0, 9)
+	loaded := load(t, first, second, third)
+
+	cases := map[string]struct {
+		filter Filter
+		want   []int
+	}{
+		"author": {Filter{Author: "alice"}, []int{3, 1}},
+		"label":  {Filter{Label: "6.topic: python"}, []int{2}},
+		"month":  {Filter{CreatedFrom: december, CreatedBefore: december.AddDate(0, 1, 0)}, []int{3, 2}},
+	}
+	for name, test := range cases {
+		got := numbers(loaded.List(test.filter, OrderUpdated, 0, 10))
+		if len(got) != len(test.want) || loaded.Count(test.filter) != len(test.want) {
+			t.Errorf("%s: got %v, want %v", name, got, test.want)
+			continue
+		}
+		for index := range got {
+			if got[index] != test.want[index] {
+				t.Errorf("%s: got %v, want %v", name, got, test.want)
+			}
+		}
+	}
+}
+
+// TestListOrders checks the orders of a listing: by update, by number
+// both ways, which is the order threads were opened in, and by replies.
+// The three threads here have a different order under each.
+func TestListOrders(t *testing.T) {
+	first := entry(1, thread.KindIssue, 9)
+	first.Replies = 5
+	second := entry(2, thread.KindIssue, 1)
+	second.Replies = 50
+	third := entry(3, thread.KindIssue, 5)
+	loaded := load(t, first, second, third)
+
+	cases := map[Order][]int{
+		OrderUpdated: {1, 3, 2},
+		OrderNewest:  {3, 2, 1},
+		OrderOldest:  {1, 2, 3},
+		OrderReplies: {2, 1, 3},
+	}
+	for order, want := range cases {
+		got := numbers(loaded.List(Filter{}, order, 0, 10))
+		for index := range want {
+			if len(got) != len(want) || got[index] != want[index] {
+				t.Errorf("order %d: got %v, want %v", order, got, want)
+				break
+			}
+		}
+	}
+
+	// A page of a listing starts after the offset.
+	if got := numbers(loaded.List(Filter{}, OrderOldest, 1, 1)); len(got) != 1 || got[0] != 2 {
+		t.Errorf("the second page of one = %v", got)
+	}
+}
+
+// TestRefresh checks that a refresh fills in what an older catalog did not
+// record: a closed thread without the instant of its close gets a new
+// line that has the instant, an open thread and a thread that cannot be
+// read are left alone, and a second refresh finds nothing to do. The
+// reader here stands in for the spool.
+func TestRefresh(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.jsonl")
+	closed := entry(1, thread.KindIssue, 5)
+	closed.State = thread.StateClosed
+	unreadable := entry(3, thread.KindIssue, 5)
+	unreadable.State = thread.StateClosed
+	for _, appended := range []Entry{closed, entry(2, thread.KindIssue, 6), unreadable} {
+		if err := Append(path, appended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closedAt := closed.UpdatedAt.Add(-time.Hour)
+	read := func(number int) (*thread.Thread, error) {
+		if number != closed.Number {
+			return nil, errors.New("not in the spool")
+		}
+		return &thread.Thread{
+			Number:    number,
+			Kind:      thread.KindIssue,
+			State:     thread.StateClosed,
+			UpdatedAt: closed.UpdatedAt,
+			Events:    []thread.Event{{Kind: thread.EventClosed, At: closedAt}},
+		}, nil
+	}
+
+	refreshed, err := Refresh(path, read)
+	if err != nil || refreshed != 1 {
+		t.Fatalf("refreshed %d entries, %v; want 1", refreshed, err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := loaded.Get(closed.Number); !got.ClosedAt.Equal(closedAt) {
+		t.Errorf("closed at %v, want %v", got.ClosedAt, closedAt)
+	}
+	if again, err := Refresh(path, read); err != nil || again != 0 {
+		t.Errorf("a second refresh wrote %d entries, %v", again, err)
 	}
 }

@@ -12,8 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
+	"slices"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/fzakaria/nixlore/internal/thread"
@@ -43,6 +47,11 @@ type Entry struct {
 	UpdatedAt time.Time    `json:"updatedAt"`
 	Labels    []string     `json:"labels,omitempty"`
 
+	// ClosedAt is when a thread that is not open was last merged or
+	// closed. The instant is zero for an open thread, and for an entry
+	// written before the catalog recorded it.
+	ClosedAt time.Time `json:"closedAt,omitzero"`
+
 	// Replies counts the comments, the reviews and the comments on the
 	// diff.
 	Replies int `json:"replies"`
@@ -67,6 +76,19 @@ func FromThread(t *thread.Thread) Entry {
 	for _, review := range t.Reviews {
 		summed.Replies += len(review.Comments)
 	}
+
+	// A thread that is open again was not closed for good, so only a
+	// thread that is closed now has an instant, the one of its last
+	// merge or close.
+	if t.State == thread.StateOpen {
+		return summed
+	}
+	for _, event := range t.Events {
+		ended := event.Kind == thread.EventMerged || event.Kind == thread.EventClosed
+		if ended && event.At.After(summed.ClosedAt) {
+			summed.ClosedAt = event.At
+		}
+	}
 	return summed
 }
 
@@ -88,6 +110,41 @@ func Append(path string, entry Entry) error {
 	return file.Close()
 }
 
+// Refresh brings the entries of a catalog file up to what the catalog
+// records today, and returns how many entries it wrote. A catalog written
+// before entries had ClosedAt lacks the instant for every closed thread.
+//
+// Refresh reads each such thread again, with the function given, and
+// appends a new line when the thread has the instant. The fetcher may
+// append to the file meanwhile: Load keeps the line of the later update.
+// A thread that cannot be read is left as it is.
+func Refresh(path string, read func(number int) (*thread.Thread, error)) (int, error) {
+	held, err := Load(path)
+	if err != nil {
+		return 0, err
+	}
+	refreshed := 0
+	for entry := range held.All() {
+		// An open thread has no instant to record.
+		if entry.State == thread.StateOpen || !entry.ClosedAt.IsZero() {
+			continue
+		}
+		stored, err := read(entry.Number)
+		if err != nil {
+			continue
+		}
+		fresh := FromThread(stored)
+		if fresh.ClosedAt.IsZero() {
+			continue
+		}
+		if err := Append(path, fresh); err != nil {
+			return refreshed, err
+		}
+		refreshed++
+	}
+	return refreshed, nil
+}
+
 // Filter narrows a listing. The zero Filter matches every thread.
 type Filter struct {
 	// Kind keeps only issues or only pull requests.
@@ -95,6 +152,19 @@ type Filter struct {
 
 	// State keeps only threads in one state.
 	State thread.State
+
+	// Author keeps only threads one account opened. GitHub does not
+	// tell the cases of a login apart, and neither does the filter.
+	Author string
+
+	// Label keeps only threads that carry a label.
+	Label string
+
+	// CreatedFrom and CreatedBefore keep only threads opened at or after
+	// the first instant and before the second. A zero instant leaves
+	// that side open.
+	CreatedFrom   time.Time
+	CreatedBefore time.Time
 }
 
 // matches says whether an entry passes the filter.
@@ -105,8 +175,39 @@ func (f Filter) matches(entry Entry) bool {
 	if f.State != "" && entry.State != f.State {
 		return false
 	}
+	if f.Author != "" && !strings.EqualFold(entry.Author, f.Author) {
+		return false
+	}
+	if f.Label != "" && !slices.Contains(entry.Labels, f.Label) {
+		return false
+	}
+	if !f.CreatedFrom.IsZero() && entry.CreatedAt.Before(f.CreatedFrom) {
+		return false
+	}
+	if !f.CreatedBefore.IsZero() && !entry.CreatedAt.Before(f.CreatedBefore) {
+		return false
+	}
 	return true
 }
+
+// Order is the order of a listing.
+type Order int
+
+const (
+	// OrderUpdated lists the most recently updated thread first.
+	OrderUpdated Order = iota
+
+	// OrderNewest lists the most recently opened thread first. GitHub
+	// numbers threads as they are opened, so this is the order of the
+	// numbers, the highest first.
+	OrderNewest
+
+	// OrderOldest lists the thread opened first, first.
+	OrderOldest
+
+	// OrderReplies lists the thread with the most replies first.
+	OrderReplies
+)
 
 // Catalog is a loaded catalog file.
 type Catalog struct {
@@ -114,6 +215,14 @@ type Catalog struct {
 
 	// recent holds every entry, the most recently updated first.
 	recent []Entry
+
+	// newest holds every entry by number, the highest first, and
+	// discussed holds every entry by replies, the most first. Each is
+	// sorted the first time a listing asks for the order.
+	newest        []Entry
+	newestOnce    sync.Once
+	discussed     []Entry
+	discussedOnce sync.Once
 }
 
 // Load reads a catalog file. A file that does not exist is an empty
@@ -129,13 +238,18 @@ func Load(path string) (*Catalog, error) {
 	}
 	defer file.Close()
 
-	// A later line for a number replaces an earlier one.
+	// A later line for a number replaces an earlier one, unless the
+	// earlier line is of a later update: a refresh of old entries runs
+	// beside the fetcher, and may write its line after the fetcher's.
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(nil, maxLineBytes)
 	for scanner.Scan() {
 		var entry Entry
 		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
 			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+		if held, ok := loaded.byNumber[entry.Number]; ok && held.UpdatedAt.After(entry.UpdatedAt) {
+			continue
 		}
 		loaded.byNumber[entry.Number] = entry
 	}
@@ -191,12 +305,64 @@ func (c *Catalog) Count(filter Filter) int {
 	return count
 }
 
+// All returns every entry of the catalog, in no particular order.
+func (c *Catalog) All() iter.Seq[Entry] {
+	return func(yield func(Entry) bool) {
+		for _, entry := range c.recent {
+			if !yield(entry) {
+				return
+			}
+		}
+	}
+}
+
 // Recent returns up to limit threads that pass the filter, the most
 // recently updated first, after skipping offset of them.
 func (c *Catalog) Recent(filter Filter, offset, limit int) []Entry {
+	return c.List(filter, OrderUpdated, offset, limit)
+}
+
+// ordered returns every entry in an order.
+func (c *Catalog) ordered(order Order) iter.Seq[Entry] {
+	switch order {
+	case OrderNewest, OrderOldest:
+		c.newestOnce.Do(func() {
+			c.newest = slices.Clone(c.recent)
+			sort.Slice(c.newest, func(i, j int) bool {
+				return c.newest[i].Number > c.newest[j].Number
+			})
+		})
+		if order == OrderOldest {
+			return func(yield func(Entry) bool) {
+				for _, entry := range slices.Backward(c.newest) {
+					if !yield(entry) {
+						return
+					}
+				}
+			}
+		}
+		return slices.Values(c.newest)
+
+	case OrderReplies:
+		// The stable sort keeps threads with as many replies in the
+		// order of their updates.
+		c.discussedOnce.Do(func() {
+			c.discussed = slices.Clone(c.recent)
+			sort.SliceStable(c.discussed, func(i, j int) bool {
+				return c.discussed[i].Replies > c.discussed[j].Replies
+			})
+		})
+		return slices.Values(c.discussed)
+	}
+	return slices.Values(c.recent)
+}
+
+// List returns up to limit threads that pass the filter, in an order,
+// after skipping offset of them.
+func (c *Catalog) List(filter Filter, order Order, offset, limit int) []Entry {
 	var page []Entry
 	skipped := 0
-	for _, entry := range c.recent {
+	for entry := range c.ordered(order) {
 		if !filter.matches(entry) {
 			continue
 		}

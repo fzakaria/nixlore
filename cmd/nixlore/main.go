@@ -34,6 +34,7 @@ const (
 commands:
   fetch     fetch threads from GitHub into a spool
   mail      convert spooled threads into a Maildir
+  catalog   bring the spool's catalog up to date, from the spool
   serve     serve the pages of the archive, in front of public-inbox
   sendmail  post a mail reply to GitHub, as a mail client's sendmail
   version   print the version
@@ -49,6 +50,7 @@ func main() {
 	commands := map[string]command{
 		"fetch":    runFetch,
 		"mail":     runMail,
+		"catalog":  runCatalog,
 		"serve":    runServe,
 		"sendmail": runSendmail,
 		"version": func([]string) error {
