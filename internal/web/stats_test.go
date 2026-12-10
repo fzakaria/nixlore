@@ -134,3 +134,38 @@ func TestStatsPage(t *testing.T) {
 		t.Errorf("the two tables have %d rows of years, want one each", rows)
 	}
 }
+
+// TestYearColumns checks which years the charts by year draw. A year with
+// too few pull requests in the archive to speak for the year gets no
+// column at either end of a chart, and an empty column between two years
+// that have enough, so the years stay evenly spaced. The rows are five
+// years, of which the second and the fourth have enough.
+func TestYearColumns(t *testing.T) {
+	rows := []yearRow{
+		{Year: 2019, Pulls: 1, Bot: 1, Merged: 1, Timed: 1, MergeMedian: 2417 * day},
+		{Year: 2020, Pulls: minYearSample, Merged: minYearSample, Timed: minYearSample, MergeMedian: 3 * day},
+		{Year: 2021, Pulls: 2, Merged: 2, Timed: 2, MergeMedian: time.Hour},
+		{Year: 2022, Pulls: 2 * minYearSample, Bot: minYearSample, Merged: minYearSample, Timed: minYearSample, MergeMedian: 2 * day},
+		{Year: 2023, Pulls: 3},
+	}
+	merges, bots := yearColumns(rows, day)
+	for name, columns := range map[string][]columnInput{"merge": merges, "bot": bots} {
+		var labels []string
+		for _, column := range columns {
+			labels = append(labels, column.Label)
+		}
+		if got := strings.Join(labels, " "); got != "2020 2021 2022" {
+			t.Errorf("the %s chart draws %q, want the years 2020 to 2022", name, got)
+			continue
+		}
+		if columns[1].Cap != "" || columns[1].Values[0] != 0 {
+			t.Errorf("the %s chart draws a value for 2021, a year with too few pull requests", name)
+		}
+	}
+	if len(merges) == 3 && merges[0].Cap != "3 d" {
+		t.Errorf("the merge chart caps 2020 with %q", merges[0].Cap)
+	}
+	if len(bots) == 3 && bots[2].Cap != "50%" {
+		t.Errorf("the bot chart caps 2022 with %q", bots[2].Cap)
+	}
+}

@@ -19,6 +19,12 @@ const (
 	// of nixpkgs.
 	updateBot = "r-ryantm"
 
+	// minYearSample is the fewest pull requests of a year that the
+	// charts by year draw a value from. A median or a share of fewer
+	// says more about which threads the archive happens to hold than
+	// about the year.
+	minYearSample = 30
+
 	// monthsInYear is the number of cells in a year's row of months.
 	monthsInYear = 12
 
@@ -268,6 +274,10 @@ type statsPage struct {
 	// Bot is the account the BotShare chart is about.
 	Bot string
 
+	// MinSample is the fewest pull requests of a year that the charts
+	// by year draw a value from.
+	MinSample int
+
 	// Years are the rows of the table, the latest year first, and
 	// MonthNames the heads of its month columns.
 	Years      []yearRow
@@ -283,7 +293,7 @@ func (s *Server) stats(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	summed := s.summary(loaded)
-	data := statsPage{site: s.site(""), Summary: summed, Bot: updateBot}
+	data := statsPage{site: s.site(""), Summary: summed, Bot: updateBot, MinSample: minYearSample}
 	data.Tiles = []tile{
 		{"threads", count(summed.Threads)},
 		{"pull requests", count(summed.Pulls)},
@@ -323,7 +333,9 @@ func (s *Server) stats(writer http.ResponseWriter, request *http.Request) {
 	// best in.
 	longest := time.Duration(0)
 	for _, row := range summed.Years {
-		longest = max(longest, row.MergeMedian)
+		if row.Timed >= minYearSample {
+			longest = max(longest, row.MergeMedian)
+		}
 	}
 	unit, name := time.Minute, "minutes"
 	switch {
@@ -334,29 +346,59 @@ func (s *Server) stats(writer http.ResponseWriter, request *http.Request) {
 	}
 	data.MergeUnit = name
 
-	var merges, bots []columnInput
-	for _, row := range summed.Years {
-		year := strconv.Itoa(row.Year)
-		if row.Timed > 0 {
-			merges = append(merges, columnInput{
-				Values: []float64{float64(row.MergeMedian) / float64(unit)},
-				Title:  year + ": half of " + plural(row.Timed, "merged pull request") + " took under " + spanText(row.MergeMedian),
-				Label:  year,
-				Cap:    spanText(row.MergeMedian),
-			})
-		}
-		if row.Pulls > 0 {
-			bots = append(bots, columnInput{
-				Values: []float64{row.BotShare()},
-				Title:  year + ": " + count(row.Bot) + " of " + plural(row.Pulls, "pull request"),
-				Label:  year,
-				Cap:    decimal(roundTenth(row.BotShare())) + "%",
-			})
-		}
-	}
+	merges, bots := yearColumns(summed.Years, unit)
 	data.MergeTime = newColumnChart(merges)
 	data.BotShare = newColumnChart(bots)
 	s.render(writer, http.StatusOK, pageStats, data)
+}
+
+// yearColumns returns the columns of the two charts by year: the median
+// time to merge, in the given unit, and the update bot's share of pull
+// requests. A year with fewer pull requests than minYearSample says
+// nothing about the year, so the year gets no column at either end of a
+// chart and an empty column between two years that have enough, which
+// keeps the years evenly spaced.
+func yearColumns(years []yearRow, unit time.Duration) (merges, bots []columnInput) {
+	var mergesKnown, botsKnown []bool
+	for _, row := range years {
+		year := strconv.Itoa(row.Year)
+		thin := columnInput{Values: []float64{0}, Title: year + ": too few pull requests in the archive to say", Label: year}
+
+		// The median time to merge of the year.
+		merge := thin
+		if row.Timed >= minYearSample {
+			merge.Values = []float64{float64(row.MergeMedian) / float64(unit)}
+			merge.Title = year + ": half of " + plural(row.Timed, "merged pull request") + " took under " + spanText(row.MergeMedian)
+			merge.Cap = spanText(row.MergeMedian)
+		}
+		merges = append(merges, merge)
+		mergesKnown = append(mergesKnown, row.Timed >= minYearSample)
+
+		// The update bot's share of the year.
+		bot := thin
+		if row.Pulls >= minYearSample {
+			bot.Values = []float64{row.BotShare()}
+			bot.Title = year + ": " + count(row.Bot) + " of " + plural(row.Pulls, "pull request")
+			bot.Cap = decimal(roundTenth(row.BotShare())) + "%"
+		}
+		bots = append(bots, bot)
+		botsKnown = append(botsKnown, row.Pulls >= minYearSample)
+	}
+	return trimUnknown(merges, mergesKnown), trimUnknown(bots, botsKnown)
+}
+
+// trimUnknown drops the columns that are not known from both ends of a
+// chart. known says of each column whether the column has a value to
+// draw.
+func trimUnknown(columns []columnInput, known []bool) []columnInput {
+	first, last := slices.Index(known, true), len(known)-1
+	if first < 0 {
+		return nil
+	}
+	for !known[last] {
+		last--
+	}
+	return columns[first : last+1]
 }
 
 // trimEmpty drops the columns without a value from both ends of a chart,
