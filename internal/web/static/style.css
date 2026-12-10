@@ -662,3 +662,95 @@ footer .build {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The guides: the search help and the clone page. */
+.guide {
+  max-width: 78ch;
+}
+
+.guide .lead {
+  font-size: 1.05rem;
+}
+
+.guide h2 {
+  scroll-margin-top: 1rem;
+}
+
+/* The sections of a guide, as a row of links under the lead. */
+.contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.5rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.contents a {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 0.87rem;
+  padding: 0.15rem 0.7rem;
+}
+
+/* The search prefixes: the prefix in a narrow column, then what the
+   prefix matches and an example to try. */
+.fields {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin: 0.75rem 0 0;
+}
+
+.fields div {
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: 6.5rem 1fr;
+  padding: 0.55rem 0.8rem;
+}
+
+.fields div + div {
+  border-top: 1px solid var(--rule);
+}
+
+.fields dt code {
+  font-weight: 700;
+}
+
+.fields dd {
+  margin: 0;
+}
+
+/* An example search, on a line of its own under the explanation. */
+.try {
+  display: block;
+  margin-top: 0.25rem;
+  overflow-wrap: anywhere;
+  width: fit-content;
+}
+
+.recipes {
+  padding-left: 1.2rem;
+}
+
+.recipes li {
+  margin: 0.6rem 0;
+}
+
+/* A shell command to copy. */
+.command {
+  background: var(--code-back);
+  border-radius: 6px;
+  margin: 0.5rem 0 1rem;
+  padding: 0.6rem 0.8rem;
+}
+
+/* On a phone the prefix sits above the explanation. */
+@media (max-width: 520px) {
+  .fields div {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The pre around a command already sets the smaller size of code. */
+.command code {
+  font-size: inherit;
+}

@@ -1,0 +1,68 @@
+{{define "title"}}Clone the archive · nixlore{{end}}
+{{define "content"}}
+<article class="guide">
+  <h1>Take the archive with you</h1>
+  <p class="lead">
+    Everything on this site is mail in a git repository, and all of it can be downloaded: one
+    thread, the results of a search, or the whole history of {{.Owner}}/{{.Repo}}. Nothing here
+    needs an account.
+  </p>
+  <nav class="contents">
+    <a href="#thread">One thread</a>
+    <a href="#search">A search</a>
+    <a href="#everything">Everything</a>
+    <a href="#feeds">Feeds</a>
+    <a href="#tools">The tools</a>
+  </nav>
+
+  <h2 id="thread">One thread</h2>
+  <p>
+    <a href="https://b4.docs.kernel.org/">b4</a> fetches a pull request as patches that
+    <code>git am</code> applies, with the approvals of reviewers added as trailers. This is
+    <a href="/{{.List}}/{{.Number}}">#{{.Number}}</a>:
+  </p>
+  <pre class="command"><code>b4 am {{.Message}}</code></pre>
+  <p>Every thread is also a mailbox that any mail client opens:</p>
+  <pre class="command"><code>curl -L {{.Message}}/t.mbox.gz | gunzip &gt; {{.Number}}.mbox</code></pre>
+
+  <h2 id="search">A search</h2>
+  <p>
+    <code>lei</code> saves the threads that match a search as a Maildir, and remembers the
+    search. The queries are the ones of the <a href="/help">search help</a>.
+  </p>
+  <pre class="command"><code>lei q -o ~/mail/hello -O {{.Inbox}} dfn:pkgs/by-name/he/hello</code></pre>
+  <p>Run again later, this fetches what is new:</p>
+  <pre class="command"><code>lei up ~/mail/hello</code></pre>
+
+  <h2 id="everything">Everything</h2>
+  <p>
+    The archive is cut into parts of about a gigabyte, numbered from 0, and each part is a git
+    repository. <code>public-inbox-clone</code> fetches every part, and fetches only what is
+    new when run again:
+  </p>
+  <pre class="command"><code>public-inbox-clone {{.Inbox}}</code></pre>
+  <p>Plain git clones one part:</p>
+  <pre class="command"><code>git clone --mirror {{.Inbox}}0 {{.List}}/git/0.git</code></pre>
+  <p>
+    In a part, every commit is one message, stored as a file named <code>m</code>. So git
+    itself reads the archive:
+  </p>
+  <pre class="command"><code>git -C {{.List}}/git/0.git log --oneline
+git -C {{.List}}/git/0.git show HEAD:m</code></pre>
+  <p>
+    To search a clone offline, or to serve a mirror of your own, index the clone with
+    public-inbox. <a href="/lore/{{.List}}/_/text/mirror/">public-inbox's mirroring page</a> has
+    those commands and lists the parts.
+  </p>
+
+  <h2 id="feeds">Feeds</h2>
+  <p>
+    <a href="/{{.List}}/new.atom">New messages</a> is an Atom feed of the whole list. Each
+    thread page links to a feed of that thread, and each search page to a feed of that search.
+  </p>
+
+  <h2 id="tools">The tools</h2>
+  <p>All three are in nixpkgs. <code>lei</code> and <code>public-inbox-clone</code> come with public-inbox:</p>
+  <pre class="command"><code>nix shell nixpkgs#b4 nixpkgs#public-inbox</code></pre>
+</article>
+{{end}}

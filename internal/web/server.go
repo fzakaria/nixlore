@@ -91,6 +91,8 @@ const (
 	pageThread   = "thread"
 	pageSearch   = "search"
 	pageNotFound = "notfound"
+	pageHelp     = "help"
+	pageClone    = "clone"
 )
 
 // Config is what a site is built from.
@@ -155,7 +157,7 @@ func New(config Config) (*Server, error) {
 	server.client = &http.Client{Timeout: searchTimeout}
 
 	// Each page is the base template with the page's own blocks.
-	for _, page := range []string{pageHome, pageThread, pageSearch, pageNotFound} {
+	for _, page := range []string{pageHome, pageThread, pageSearch, pageNotFound, pageHelp, pageClone} {
 		parsed, err := template.New("base.html").Funcs(templateFuncs).ParseFS(assets, "templates/base.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s page: %w", page, err)
@@ -196,6 +198,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+list+"{$}", s.listRoot)
 	mux.HandleFunc("GET "+list+"{id}", s.threadOrProxy)
 	mux.HandleFunc("GET "+list+"{id}/{rest...}", s.messageOrProxy)
+
+	// The two guides: how to search, and how to take the archive away.
+	mux.HandleFunc("GET "+helpPath, s.help)
+	mux.HandleFunc("GET "+clonePath, s.clone)
 
 	// The stylesheet.
 	static, err := fs.Sub(assets, "static")

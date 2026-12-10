@@ -204,8 +204,7 @@ func (s *Server) examples() []choice {
 	}
 	examples := make([]choice, 0, len(queries))
 	for _, query := range queries {
-		values := url.Values{queryParameter: {query}}
-		examples = append(examples, choice{Label: query, URL: "/" + s.List.Name + "/?" + values.Encode()})
+		examples = append(examples, choice{Label: query, URL: s.searchURL(query)})
 	}
 	return examples
 }

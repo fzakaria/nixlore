@@ -1,0 +1,65 @@
+{{define "title"}}Search help · nixlore{{end}}
+{{define "content"}}
+<article class="guide">
+  <h1>Searching the archive</h1>
+  <p class="lead">
+    One box searches every issue, pull request, comment, review and patch of
+    {{.Owner}}/{{.Repo}}. A bare number opens that thread. Plain words match titles and text, and
+    a prefix narrows a word to one part of a message. Every example on this page is a link to
+    the search it shows.
+  </p>
+  <nav class="contents">
+    {{range .Groups}}<a href="#{{.Anchor}}">{{.Title}}</a>{{end}}
+    <a href="#combining">Combining</a>
+    <a href="#elsewhere">Outside the browser</a>
+  </nav>
+
+  {{range .Groups}}
+  <h2 id="{{.Anchor}}">{{.Title}}</h2>
+  <p>{{.Lead}}</p>
+  <dl class="fields">
+    {{range .Fields}}
+    <div>
+      <dt><code>{{.Prefix}}</code></dt>
+      <dd>
+        {{.Meaning}}
+        {{if .URL}}<a class="try" href="{{.URL}}"><code>{{.Example}}</code></a>{{end}}
+      </dd>
+    </div>
+    {{end}}
+  </dl>
+  {{end}}
+
+  <h2 id="combining">Combining</h2>
+  <p>Terms combine the way they do in most search engines.</p>
+  <ul class="recipes">
+    {{range .Recipes}}
+    <li>{{.Finds}} <a class="try" href="{{.URL}}"><code>{{.Query}}</code></a></li>
+    {{end}}
+  </ul>
+
+  <h2 id="elsewhere">Outside the browser</h2>
+  <p>
+    Every search is also an Atom feed, so a feed reader can follow a file, a package or a
+    person: <a class="try" href="{{.FeedURL}}"><code>{{.FeedQuery}}</code> as a feed</a>.
+    A search page links to its own feed.
+  </p>
+  <p>
+    The same queries work from a terminal with <code>lei</code>, which saves the matching
+    threads as a mailbox and keeps the mailbox up to date. <a href="/clone">Clone the archive</a>
+    has the commands.
+  </p>
+
+  <h2 id="unused">Prefixes that find nothing new here</h2>
+  <p>
+    These work, but every message of this archive has the same value for them, or none:
+    {{range $index, $field := .Unused}}{{if $index}}, {{end}}<code>{{$field.Prefix}}</code> ({{$field.Meaning}}){{end}}.
+  </p>
+
+  <p class="fine">
+    The search is <a href="https://xapian.org/docs/queryparser.html">Xapian's</a>, run by
+    public-inbox. <a href="/lore/{{.List}}/_/text/help/">public-inbox's own help page</a> has the
+    reference, with the addresses of threads, mailboxes and feeds.
+  </p>
+</article>
+{{end}}
