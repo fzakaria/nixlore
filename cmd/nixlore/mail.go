@@ -146,6 +146,13 @@ when the argument is "-", or every thread of the spool with -all.
 			if err := repository.Prefetch(*remote, commitsOf(threads)); err != nil {
 				fmt.Fprintln(os.Stderr, "fetch of file contents:", err)
 			}
+
+			// Each of the two fetches left a pack file. A sync or a
+			// backfill running beside this one may compact at the
+			// same moment, and one of the two then fails harmlessly.
+			if err := repository.Compact(patch.DefaultMaxPacks); err != nil {
+				fmt.Fprintln(os.Stderr, "compacting the git repository:", err)
+			}
 		}
 
 		// Convert and deliver.

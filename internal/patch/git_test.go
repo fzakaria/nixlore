@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -362,5 +363,65 @@ func TestPrefetchSkipsTooManyFiles(t *testing.T) {
 	}
 	if after := local.git("rev-list", "--objects", "--missing=print", oid); after != before {
 		t.Error("the prefetch fetched files of a commit over the limit")
+	}
+}
+
+// packFiles counts the pack files of a repository.
+func packFiles(t *testing.T, repo *repository) int {
+	t.Helper()
+	packs, err := filepath.Glob(filepath.Join(repo.dir, ".git", "objects", "pack", "*.pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(packs)
+}
+
+// TestCompact checks that a repository with more pack files than the limit
+// is packed into fewer, and stays a working partial clone: a patch whose
+// files were never fetched can still be made afterwards. Every fetch from
+// a promisor remote leaves a pack file, and git opens each of them for
+// every command, so sixteen thousand of them made a command take a
+// quarter of a second. Six pull requests are fetched one at a time here.
+func TestCompact(t *testing.T) {
+	remote := newRepository(t)
+	remote.commit("the base", map[string]string{"a": "0\n"})
+	var last string
+	for number := 1; number <= 6; number++ {
+		last = remote.commit("pull request", map[string]string{"a": strconv.Itoa(number) + "\n"})
+		remote.git("update-ref", "refs/pull/"+strconv.Itoa(number)+"/head", last)
+	}
+	local := newBloblessClone(t, remote)
+	source := Git{Dir: local.dir}
+	for number := 1; number <= 6; number++ {
+		if err := source.FetchPulls("origin", []int{number}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := packFiles(t, local)
+	if before < 6 {
+		t.Fatalf("the fetches left %d pack files, want one per fetch", before)
+	}
+
+	// Under the limit nothing happens.
+	if err := source.Compact(before); err != nil {
+		t.Fatal(err)
+	}
+	if packFiles(t, local) != before {
+		t.Error("a repository at the limit was repacked")
+	}
+
+	// Over the limit the pack files are merged.
+	if err := source.Compact(2); err != nil {
+		t.Fatal(err)
+	}
+	if after := packFiles(t, local); after >= before {
+		t.Errorf("%d pack files before, %d after", before, after)
+	}
+	found, err := source.Patch(last)
+	if err != nil {
+		t.Fatalf("patch after compacting: %v", err)
+	}
+	if !strings.Contains(found.Body, "+6\n") {
+		t.Errorf("patch body = %q", found.Body)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"net/mail"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -137,6 +138,19 @@ const (
 
 	// submoduleMode is the file mode of a submodule.
 	submoduleMode = "160000"
+
+	// packDirectory is where a repository keeps its pack files, and
+	// packPattern matches them.
+	packDirectory = "objects/pack"
+	packPattern   = "*.pack"
+
+	// geometricFactor is how much larger each pack is than the next
+	// after a geometric repack, which is git's own suggestion.
+	geometricFactor = "2"
+
+	// DefaultMaxPacks is the number of pack files past which a
+	// repository is compacted.
+	DefaultMaxPacks = 50
 )
 
 // noLazyFetchSetting is the environment setting that stops git from
@@ -322,6 +336,28 @@ func (g Git) Prefetch(remote string, oids []string) error {
 	_, err = g.runInput(lazyFetchOff, missing,
 		"-c", "fetch.negotiationAlgorithm=noop",
 		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin", remote)
+	return err
+}
+
+// Compact merges the pack files of the repository when there are more of
+// them than maxPacks.
+//
+// Every fetch from a promisor remote leaves a pack file, however small,
+// and git opens all of them for every command. A geometric repack merges
+// the small ones and leaves a large one alone, so it costs little when
+// run often, and it keeps the packs marked as coming from the promisor.
+func (g Git) Compact(maxPacks int) error {
+	// The pack files are in the repository's object directory, which is
+	// in a different place for a bare repository.
+	located, err := g.run("rev-parse", "--path-format=absolute", "--git-path", packDirectory)
+	if err != nil {
+		return err
+	}
+	packs, err := filepath.Glob(filepath.Join(strings.TrimSpace(string(located)), packPattern))
+	if err != nil || len(packs) <= maxPacks {
+		return err
+	}
+	_, err = g.run("repack", "--geometric="+geometricFactor, "-d", "--write-midx", "--quiet")
 	return err
 }
 
