@@ -212,7 +212,9 @@ func (s *Server) Handler() http.Handler {
 	// its whole interface, under /lore/.
 	mux.Handle(lorePrefix+"/", http.StripPrefix(lorePrefix, s.proxy))
 	mux.Handle("/", s.proxy)
-	return mux
+
+	// Text goes out compressed, whichever of the handlers wrote the text.
+	return compress(mux)
 }
 
 // site returns what every page knows, for a request.
