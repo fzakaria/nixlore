@@ -651,11 +651,13 @@ footer p {
   margin: 0.25rem 0;
 }
 
-/* The store path of the build, on one line at any width. A store path
-   is about 60 characters of a font 0.6em wide, so a size of 2.5vw keeps
-   the line within nine tenths of a narrow screen. */
+/* The store path of the build, on one line at any width. With room, the
+   path is the size of any other code in the footer. A store path is
+   about 60 characters, each 0.6em wide, of a code font 0.87 times the
+   size set here, so 2.9vw keeps the line within nine tenths of a narrow
+   screen. */
 footer .build {
-  font-size: min(0.75rem, 2.5vw);
+  font-size: min(1em, 2.9vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
