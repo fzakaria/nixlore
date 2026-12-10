@@ -110,6 +110,20 @@ const (
 	lazyFetchFiles
 )
 
+const (
+	// batchCheckMissing is what "git cat-file --batch-check" writes
+	// after the ID of an object the repository lacks.
+	batchCheckMissing = "missing"
+
+	// rawDiffPrefix starts a line of a raw diff, and rawDiffFields is
+	// how many fields such a line has before its path.
+	rawDiffPrefix = ":"
+	rawDiffFields = 5
+
+	// submoduleMode is the file mode of a submodule.
+	submoduleMode = "160000"
+)
+
 // noLazyFetchSetting is the environment setting that stops git from
 // fetching missing objects on demand.
 const noLazyFetchSetting = "GIT_NO_LAZY_FETCH=1"
@@ -122,7 +136,16 @@ func (g Git) run(args ...string) ([]byte, error) {
 
 // runWith runs git in the repository and returns what git wrote to stdout.
 func (g Git) runWith(lazy lazyFetch, args ...string) ([]byte, error) {
+	return g.runInput(lazy, nil, args...)
+}
+
+// runInput runs git in the repository with the given lines on its stdin,
+// and returns what git wrote to stdout.
+func (g Git) runInput(lazy lazyFetch, lines []string, args ...string) ([]byte, error) {
 	command := exec.Command("git", append([]string{"-C", g.Dir}, args...)...)
+	if len(lines) > 0 {
+		command.Stdin = strings.NewReader(strings.Join(lines, "\n") + "\n")
+	}
 	if lazy == lazyFetchOff {
 		command.Env = append(os.Environ(), noLazyFetchSetting)
 	}
@@ -166,6 +189,88 @@ func (g Git) FetchPulls(remote string, numbers []int) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// held asks the repository which of the objects it holds, in one git
+// process, and returns those it holds and those it lacks.
+func (g Git) held(oids []string) (present, absent []string, err error) {
+	if len(oids) == 0 {
+		return nil, nil, nil
+	}
+	output, err := g.runInput(lazyFetchOff, oids, "cat-file", "--batch-check")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// One line per object: its ID, then its type and size, or "missing".
+	for line := range strings.SplitSeq(strings.TrimSpace(string(output)), "\n") {
+		oid, rest, _ := strings.Cut(line, " ")
+		if rest == batchCheckMissing {
+			absent = append(absent, oid)
+			continue
+		}
+		present = append(present, oid)
+	}
+	return present, absent, nil
+}
+
+// Prefetch fetches from the remote, in one round trip, the file contents
+// that the patches of the commits need and the repository lacks. Commits
+// the repository does not hold are passed over.
+//
+// In a partial clone git fetches missing file contents when a patch is
+// made, one round trip per commit, which takes longer than everything
+// else a conversion does. After a prefetch the patches need no fetch. In
+// a repository that holds everything, a prefetch fetches nothing.
+func (g Git) Prefetch(remote string, oids []string) error {
+	commits, _, err := g.held(oids)
+	if err != nil || len(commits) == 0 {
+		return err
+	}
+
+	// The raw diff of a commit names the contents of every file the
+	// commit changes, before and after. git reads only trees for it.
+	raw, err := g.runInput(lazyFetchOff, commits, "diff-tree", "--stdin", "-r", "--raw", "--no-renames", "--no-commit-id", "--no-abbrev")
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	var blobs []string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		// ":<old mode> <new mode> <old ID> <new ID> <status>\t<path>"
+		fields := strings.Fields(line)
+		if len(fields) < rawDiffFields || !strings.HasPrefix(fields[0], rawDiffPrefix) {
+			continue
+		}
+		sides := []struct{ mode, oid string }{
+			{strings.TrimPrefix(fields[0], rawDiffPrefix), fields[2]},
+			{fields[1], fields[3]},
+		}
+		for _, side := range sides {
+			// A side that does not exist has no content, and the ID
+			// of a submodule names a commit of another repository.
+			isContent := side.mode != submoduleMode && strings.Trim(side.oid, "0") != ""
+			if !isContent || seen[side.oid] {
+				continue
+			}
+			seen[side.oid] = true
+			blobs = append(blobs, side.oid)
+		}
+	}
+
+	_, missing, err := g.held(blobs)
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+
+	// The fetch names the contents by ID and tells the remote nothing of
+	// what the repository holds: a file's content has no history to
+	// leave out, and working out what to say takes git longer than the
+	// fetch does.
+	_, err = g.runInput(lazyFetchOff, missing,
+		"-c", "fetch.negotiationAlgorithm=noop",
+		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin", remote)
+	return err
 }
 
 // pullRefspec is the refspec that copies the head of a pull request under

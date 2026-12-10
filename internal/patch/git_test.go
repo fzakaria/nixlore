@@ -247,3 +247,50 @@ func TestPatchInBloblessClone(t *testing.T) {
 		t.Errorf("patch body = %q", found.Body)
 	}
 }
+
+// TestPrefetch checks that the file contents the patches of several
+// commits need arrive in one fetch, after which the patches can be made
+// with no remote at all. Two pull requests are fetched into a blobless
+// clone, their files are prefetched, and the remote is then taken away.
+func TestPrefetch(t *testing.T) {
+	remote := newRepository(t)
+	remote.commit("the base", map[string]string{"a": "one\n", "b": "one\n"})
+	first := remote.commit("first pull request", map[string]string{"a": "two\n"})
+	remote.git("update-ref", "refs/pull/7/head", first)
+	second := remote.commit("second pull request", map[string]string{"b": "two\n", "c": "new\n"})
+	remote.git("update-ref", "refs/pull/8/head", second)
+	local := newBloblessClone(t, remote)
+	source := Git{Dir: local.dir}
+	if err := source.FetchPulls("origin", []int{7, 8}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A commit the repository does not hold is passed over.
+	const absent = "0123456789012345678901234567890123456789"
+	if err := source.Prefetch("origin", []string{first, absent, second}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without a remote, a patch can only come from what is held.
+	local.git("remote", "set-url", "origin", "file:///nonexistent")
+	for _, oid := range []string{first, second} {
+		found, err := source.Patch(oid)
+		if err != nil {
+			t.Fatalf("patch of %s after the prefetch: %v", oid, err)
+		}
+		if !strings.Contains(found.Body, "+two\n") {
+			t.Errorf("patch body = %q", found.Body)
+		}
+	}
+}
+
+// TestPrefetchNothingMissing checks that a repository that holds every
+// file makes no fetch at all: the remote named here does not exist.
+func TestPrefetchNothingMissing(t *testing.T) {
+	repo := newRepository(t)
+	repo.commit("the base", map[string]string{"a": "one\n"})
+	oid := repo.commit("a change", map[string]string{"a": "two\n"})
+	if err := (Git{Dir: repo.dir}).Prefetch("file:///nonexistent", []string{oid}); err != nil {
+		t.Errorf("prefetch in a full repository: %v", err)
+	}
+}

@@ -139,6 +139,13 @@ when the argument is "-", or every thread of the spool with -all.
 			if err := repository.FetchPulls(*remote, missingPulls(repository, threads)); err != nil {
 				fmt.Fprintln(os.Stderr, "fetch of pull request heads:", err)
 			}
+
+			// In a partial clone, one fetch brings the file contents
+			// the patches of the whole batch need. Without it git
+			// fetches them a commit at a time, which still works.
+			if err := repository.Prefetch(*remote, commitsOf(threads)); err != nil {
+				fmt.Fprintln(os.Stderr, "fetch of file contents:", err)
+			}
 		}
 
 		// Convert and deliver.
@@ -217,6 +224,17 @@ func readOptOut(path string) ([]string, error) {
 		logins = append(logins, login)
 	}
 	return logins, nil
+}
+
+// commitsOf lists the commits of every pull request among the threads.
+func commitsOf(threads []*thread.Thread) []string {
+	var oids []string
+	for _, decoded := range threads {
+		for _, commit := range decoded.Commits {
+			oids = append(oids, commit.OID)
+		}
+	}
+	return oids
 }
 
 // missingPulls lists the pull requests among the threads that have a
