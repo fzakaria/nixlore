@@ -251,7 +251,7 @@ func TestThreadPage(t *testing.T) {
 		// The head of the page.
 		"hello: 2.12 -&gt; 2.13",
 		`class="state merged"`,
-		`href="https://github.com/alice"`,
+		`href="/u/alice"`,
 		`href="https://github.com/NixOS/nixpkgs/pull/4242"`,
 		"6.topic: python",
 
@@ -280,7 +280,7 @@ func TestThreadPage(t *testing.T) {
 	)
 
 	// A deleted account is shown as GitHub's ghost.
-	mustContain(t, body, `href="https://github.com/ghost"`)
+	mustContain(t, body, `href="/u/ghost"`)
 
 	// No script may run on a page that shows HTML from elsewhere.
 	policy := recorder.Header().Get("Content-Security-Policy")

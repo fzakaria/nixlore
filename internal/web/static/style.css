@@ -225,6 +225,7 @@ h2 {
 .filters .group a {
   color: var(--text);
   padding: 0.2rem 0.7rem;
+  white-space: nowrap;
 }
 
 .filters .group a + a {
@@ -753,4 +754,28 @@ footer .build {
 /* The pre around a command already sets the smaller size of code. */
 .command code {
   font-size: inherit;
+}
+
+/* A label is a link to the threads that carry the label. */
+a.label:hover {
+  border-color: var(--link);
+  color: var(--link);
+  text-decoration: none;
+}
+
+/* The filters in force that have no row of choices, each a link that
+   removes the filter. */
+.active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+}
+
+.chip {
+  background: var(--code-back);
+  border-radius: 999px;
+  color: var(--text);
+  font: 0.8rem var(--mono);
+  padding: 0.1rem 0.7rem;
 }

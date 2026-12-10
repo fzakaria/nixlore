@@ -1,0 +1,23 @@
+{{define "title"}}{{.Login}} · nixlore{{end}}
+{{define "content"}}
+<header class="thread-head">
+  <h1>{{.Login}}</h1>
+  <p class="meta">
+    {{if or .Pulls .Issues}}
+    Opened {{if .Pulls}}{{.Pulls}} pull {{if eq .Pulls 1}}request{{else}}requests{{end}}{{else}}no pull requests{{end}}
+    and {{if .Issues}}{{.Issues}} {{if eq .Issues 1}}issue{{else}}issues{{end}}{{else}}no issues{{end}}
+    in {{.Owner}}/{{.Repo}}.
+    {{else}}
+    This account opened no thread that the archive holds. The account may still have written
+    comments and reviews.
+    {{end}}
+  </p>
+  <p class="elsewhere">
+    <a href="{{.WroteURL}}">everything {{.Login}} wrote</a> ·
+    <a href="{{.FeedURL}}">Atom</a> ·
+    <a href="{{.GitHubURL}}">GitHub</a>
+  </p>
+</header>
+
+{{template "listing" .Listing}}
+{{end}}

@@ -93,6 +93,7 @@ const (
 	pageNotFound = "notfound"
 	pageHelp     = "help"
 	pageClone    = "clone"
+	pagePerson   = "person"
 )
 
 // Config is what a site is built from.
@@ -157,7 +158,7 @@ func New(config Config) (*Server, error) {
 	server.client = &http.Client{Timeout: searchTimeout}
 
 	// Each page is the base template with the page's own blocks.
-	for _, page := range []string{pageHome, pageThread, pageSearch, pageNotFound, pageHelp, pageClone} {
+	for _, page := range []string{pageHome, pageThread, pageSearch, pageNotFound, pageHelp, pageClone, pagePerson} {
 		parsed, err := template.New("base.html").Funcs(templateFuncs).ParseFS(assets, "templates/base.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s page: %w", page, err)
@@ -202,6 +203,9 @@ func (s *Server) Handler() http.Handler {
 	// The two guides: how to search, and how to take the archive away.
 	mux.HandleFunc("GET "+helpPath, s.help)
 	mux.HandleFunc("GET "+clonePath, s.clone)
+
+	// The page of a GitHub account.
+	mux.HandleFunc("GET "+personPrefix+"{"+loginValue+"}", s.person)
 
 	// The stylesheet.
 	static, err := fs.Sub(assets, "static")
@@ -398,9 +402,9 @@ var templateFuncs = template.FuncMap{
 		}
 		return oid
 	},
-	// userURL is the page of an account on GitHub.
-	"userURL": func(name string) string {
-		return "https://github.com/" + url.PathEscape(login(name))
-	},
-	"login": login,
+	// userURL is the page of an account on the site.
+	"userURL": personURL,
+	// labelURL is the listing of the threads with a label.
+	"labelURL": labelURL,
+	"login":    login,
 }

@@ -10,7 +10,7 @@
     {{.Thread.ChangedFiles}} {{if eq .Thread.ChangedFiles 1}}file{{else}}files{{end}}{{end}}
   </p>
   {{if .Thread.Labels}}
-  <p class="labels">{{range .Thread.Labels}}<span class="label">{{.Name}}</span>{{end}}</p>
+  <p class="labels">{{range .Thread.Labels}}<a class="label" href="{{labelURL .Name}}">{{.Name}}</a>{{end}}</p>
   {{end}}
   <p class="elsewhere">
     <a href="{{.GitHubURL}}">GitHub</a>{{if .Maintainer}} · <a href="{{.Maintainer}}">Maintainer Mode</a>{{end}} ·

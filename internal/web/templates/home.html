@@ -14,22 +14,5 @@
   </p>
 </section>
 
-<nav class="filters">
-  <span class="group">{{range .Kinds}}<a href="{{.URL}}"{{if .Selected}} class="selected"{{end}}>{{.Label}}</a>{{end}}</span>
-  <span class="group">{{range .States}}<a href="{{.URL}}"{{if .Selected}} class="selected"{{end}}>{{.Label}}</a>{{end}}</span>
-  <span class="count">{{.Matched}} of {{.Total}} threads</span>
-</nav>
-
-{{if .Rows}}
-<ol class="threads">
-  {{range .Rows}}<li>{{template "row" .}}</li>{{end}}
-</ol>
-{{else}}
-<p class="empty">No threads here yet.</p>
-{{end}}
-
-<nav class="paging">
-  {{if .Newer}}<a href="{{.Newer}}">newer</a>{{end}}
-  {{if .Older}}<a href="{{.Older}}">older</a>{{end}}
-</nav>
+{{template "listing" .Listing}}
 {{end}}
