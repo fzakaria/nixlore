@@ -139,6 +139,12 @@ func (patches) Patch(oid string) (*patch.Patch, error) {
 // syncedAt is when the spool of the site under test was last synced.
 var syncedAt = time.Date(2026, 12, 9, 21, 44, 0, 0, time.UTC)
 
+// testNow is the clock of the site under test: three minutes after the
+// last sync started.
+func testNow() time.Time {
+	return syncedAt.Add(3 * time.Minute)
+}
+
 // testList is the list of the site under test.
 var testList = mail.List{Name: "nixpkgs", Domain: "nixlore.dev"}
 
@@ -166,6 +172,13 @@ func newSite(t *testing.T, content inboxContent) (http.Handler, *upstream) {
 // newSiteFrom is newSite with a say in the fixtures: edit gets the JSON of
 // each thread as GitHub answered and returns what the spool stores.
 func newSiteFrom(t *testing.T, content inboxContent, edit func(raw []byte) []byte) (http.Handler, *upstream) {
+	t.Helper()
+	return newSiteWith(t, content, edit, func(*Config) {})
+}
+
+// newSiteWith is newSiteFrom with a say in the site's configuration:
+// adjust gets the configuration of the tests before the site is built.
+func newSiteWith(t *testing.T, content inboxContent, edit func(raw []byte) []byte, adjust func(config *Config)) (http.Handler, *upstream) {
 	t.Helper()
 	store, err := spool.Open(t.TempDir())
 	if err != nil {
@@ -203,15 +216,17 @@ func newSiteFrom(t *testing.T, content inboxContent, edit func(raw []byte) []byt
 	if err := store.SetWatermark(syncedAt); err != nil {
 		t.Fatal(err)
 	}
-	site, err := New(Config{
-		Now:      func() time.Time { return syncedAt.Add(3 * time.Minute) },
+	config := Config{
+		Now:      testNow,
 		List:     testList,
 		Owner:    "NixOS",
 		Repo:     "nixpkgs",
 		Spool:    store,
 		Upstream: target,
 		Build:    testBuild,
-	})
+	}
+	adjust(&config)
+	site, err := New(config)
 	if err != nil {
 		t.Fatal(err)
 	}

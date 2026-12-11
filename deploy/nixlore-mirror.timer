@@ -1,0 +1,14 @@
+# Runs nixlore-mirror.service ten minutes after the last push ended. A
+# push sends only what the mirror lacks, so most runs send a few hundred
+# messages. The site sends clones to the mirror while the pushes succeed,
+# and serves the clones itself when the last push is over an hour old.
+[Unit]
+Description=nixlore, push the archive to its mirror every ten minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

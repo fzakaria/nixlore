@@ -1,0 +1,18 @@
+# systemd unit for one mirroring of nixlore: push every part of the inbox
+# to the part's repository at GitHub, which then serves the clones.
+# /etc/nixlore/github.env is managed by hand and holds GITHUB_TOKEN=...,
+# a token that may write the contents of the mirror's repositories and
+# nothing else. The repositories are made by hand, ahead of the parts.
+[Unit]
+Description=nixlore, one push of the archive to its mirror at GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nixlore
+Group=nixlore
+EnvironmentFile=/etc/nixlore/github.env
+ExecStart=/opt/nixlore/bin/nixlore-inbox mirror /var/lib/nixlore
+# The site and the sync go first.
+Nice=10

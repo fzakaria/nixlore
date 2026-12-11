@@ -188,6 +188,10 @@ type clonePage struct {
 
 	// Number is the number of the example thread.
 	Number int
+
+	// Mirror is the address of the first part's repository at the
+	// mirror the clones come from, or empty while nothing is mirrored.
+	Mirror string
 }
 
 // clone serves the page that explains how to take the archive away.
@@ -195,6 +199,7 @@ func (s *Server) clone(writer http.ResponseWriter, request *http.Request) {
 	data := clonePage{site: s.site(""), Number: s.exampleThread()}
 	data.Inbox = origin(request) + "/" + s.List.Name + "/"
 	data.Message = data.Inbox + strings.Trim(s.List.ThreadID(data.Number), "<>")
+	data.Mirror, _ = s.mirrorOf(firstPart)
 	s.render(writer, http.StatusOK, pageClone, data)
 }
 

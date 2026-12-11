@@ -16,10 +16,17 @@ pkgs.runCommand "nixlore-archive-check"
       nixlore
       inbox
       pkgs.curl
+      pkgs.gitMinimal
     ];
   }
   ''
     state=$PWD/state
+
+    # The mirror of the check is a repository in the build directory for
+    # the one part the inbox will have. Both the mirroring and the site
+    # read the mirror's address from the environment.
+    export NIXLORE_MIRROR=file://$PWD/mirror/nixpkgs-
+    git init --quiet --bare "$PWD/mirror/nixpkgs-0"
     nixlore-inbox setup "$state" ${site}
 
     # The spool as `nixlore fetch` lays it out: one file per thread, in
@@ -65,6 +72,30 @@ pkgs.runCommand "nixlore-archive-check"
     # What a mail client reads: one message, and public-inbox's own pages.
     ask /nixpkgs/4242@nixpkgs.nixlore.dev/raw 'X-GitHub-Login: alice'
     ask /lore/nixpkgs/ 'hello: 2.12'
+
+    # Before the first push, git gets the refs of the part from
+    # public-inbox.
+    refs='/nixpkgs/0/info/refs?service=git-upload-pack'
+    ask "$refs" 'refs/heads/master'
+
+    # The mirroring pushes the part: the mirror then holds the commit
+    # the inbox holds.
+    GITHUB_TOKEN=unused nixlore-inbox mirror "$state"
+    held=$(git -C "$state/inbox/nixpkgs/git/0.git" rev-parse refs/heads/master)
+    pushed=$(git -C "$PWD/mirror/nixpkgs-0" rev-parse refs/heads/master)
+    if [ "$held" != "$pushed" ]; then
+      echo "FAIL: the mirror holds $pushed, the inbox $held" >&2
+      exit 1
+    fi
+    echo "ok: the mirror holds the part"
+
+    # After the push, the site sends git to the mirror for the refs.
+    if ! curl --silent --show-error --output /dev/null --dump-header - "${site}$refs" \
+      | grep --quiet --fixed-strings "Location: ''${NIXLORE_MIRROR}0/info/refs?service=git-upload-pack"; then
+      echo "FAIL: $refs does not lead to the mirror" >&2
+      exit 1
+    fi
+    echo "ok: $refs leads to the mirror"
 
     touch $out
   ''

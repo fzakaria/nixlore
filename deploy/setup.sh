@@ -40,21 +40,22 @@ ENV_END
 # Create the inbox, or point an existing one at the new bundle's files.
 runuser -u nixlore -- "$BUNDLE/bin/nixlore-inbox" setup "$STATE" "$PUBLIC_URL"
 
-for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service; do
+for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer; do
   install -m 644 "$BUNDLE/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
 systemctl enable nixlore-httpd.service nixlore-web.service
 systemctl restart nixlore-httpd.service nixlore-web.service
 
-# The sync needs a GitHub token, which is not part of the bundle. Without
-# the token file the timer stays off and the archive stays as it is.
+# The sync and the mirroring need a GitHub token, which is not part of
+# the bundle. Without the token file both timers stay off, the archive
+# stays as it is, and clones are served from this machine.
 if [ -f /etc/nixlore/github.env ]; then
-  systemctl enable --now nixlore-sync.timer
-  echo "nixlore: sync timer is on"
+  systemctl enable --now nixlore-sync.timer nixlore-mirror.timer
+  echo "nixlore: sync and mirror timers are on"
 else
-  systemctl disable --now nixlore-sync.timer > /dev/null 2>&1 || true
-  echo "nixlore: no /etc/nixlore/github.env, so the sync timer is off"
+  systemctl disable --now nixlore-sync.timer nixlore-mirror.timer > /dev/null 2>&1 || true
+  echo "nixlore: no /etc/nixlore/github.env, so the sync and mirror timers are off"
 fi
 
 echo "nixlore serving $PUBLIC_URL on port ${LISTEN##*:}"

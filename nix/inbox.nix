@@ -5,6 +5,7 @@
 #   nixlore-inbox sync   <state dir>                fetch, convert, import
 #   nixlore-inbox backfill <state dir> <newest> <oldest>
 #                                                   fetch a range of numbers
+#   nixlore-inbox mirror <state dir>                push the parts to GitHub
 #   nixlore-inbox serve  <state dir> <listen>       run public-inbox-httpd
 #   nixlore-inbox web    <state dir> <listen> <public-inbox address>
 #                                                   run the site in front
@@ -18,6 +19,7 @@
 #   pending       numbers of fetched threads waiting for a conversion,
 #                 and pending-backfill, the same for a backfill
 #   nixpkgs.git   the commits of the pull requests
+#   mirrored/     one file per part, touched when the part was pushed
 #
 # The local run (`nix run .#dev`), the end-to-end check and the server all
 # go through this command, so they cannot drift apart.
@@ -33,6 +35,16 @@ let
   inbox = "nixpkgs";
   repository = "NixOS/nixpkgs";
   domain = "nixlore.dev";
+
+  # Where the parts of the inbox are mirrored: the repository of part 0
+  # is this address with a 0 at the end, and so on. The repositories are
+  # made by hand, ahead of the parts, so the token of the machine needs
+  # no right to make any. NIXLORE_MIRROR in the environment names
+  # another mirror, which the end-to-end check uses.
+  defaultMirror = "https://github.com/fzakaria/nixlore-${inbox}-";
+
+  # The branch public-inbox keeps the messages of a part on.
+  partBranch = "refs/heads/master";
 
   # A backfill fetches this many thread numbers before it converts them.
   backfillChunk = 500;
@@ -57,6 +69,7 @@ pkgs.writeShellApplication {
       echo "       nixlore-inbox import <state dir>" >&2
       echo "       nixlore-inbox sync <state dir>" >&2
       echo "       nixlore-inbox backfill <state dir> <newest number> <oldest number>" >&2
+      echo "       nixlore-inbox mirror <state dir>" >&2
       echo "       nixlore-inbox serve <state dir> <listen address>" >&2
       echo "       nixlore-inbox web <state dir> <listen address> <public-inbox address>" >&2
       exit 2
@@ -78,6 +91,10 @@ pkgs.writeShellApplication {
 
     # public-inbox-init and the indexer want a home directory to exist.
     export HOME="$state"
+
+    # The address of a part's repository at the mirror, without the
+    # number of the part.
+    mirror=''${NIXLORE_MIRROR:-${defaultMirror}}
 
     # import: put the messages of the Maildir into the inbox. A sync and a
     # backfill share the Maildir, and an import removes the files it has
@@ -198,6 +215,37 @@ pkgs.writeShellApplication {
         done
         ;;
 
+      mirror)
+        if [ -z "''${GITHUB_TOKEN:-}" ]; then
+          echo "nixlore-inbox: mirror needs GITHUB_TOKEN" >&2
+          exit 1
+        fi
+        mkdir -p "$state/mirrored"
+
+        # git asks this helper for the password of a push. The helper
+        # reads the token from the environment when git runs the helper,
+        # so the token is in no command line and in no file.
+        # shellcheck disable=SC2016
+        helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f'
+
+        # Every part is pushed each time, a full part too, for which the
+        # push sends nothing. The file of a part is touched after each
+        # push that succeeded, and the site sends clones of a part to
+        # the mirror only while that file is fresh. A push is never
+        # forced: history that was rewritten here needs a person to look.
+        for part in "$state/inbox/${inbox}"/git/*.git; do
+          # An inbox without mail has no part, and the pattern is left
+          # as it was written.
+          if [ ! -d "$part" ]; then
+            continue
+          fi
+          number=$(basename "$part" .git)
+          git -C "$part" -c credential.helper= -c credential.helper="$helper" \
+            push --quiet "$mirror$number" ${partBranch}:${partBranch}
+          touch "$state/mirrored/$number"
+        done
+        ;;
+
       serve)
         if [ "$#" -ne 3 ]; then
           usage
@@ -210,7 +258,8 @@ pkgs.writeShellApplication {
           usage
         fi
         exec nixlore serve -spool "$state/spool" -repo ${repository} \
-          -domain ${domain} -listen "$3" -upstream "http://$4"
+          -domain ${domain} -listen "$3" -upstream "http://$4" \
+          -mirror "$mirror" -mirrored "$state/mirrored"
         ;;
 
       *)

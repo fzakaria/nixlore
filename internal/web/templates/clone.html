@@ -43,6 +43,13 @@
   <pre class="command"><code>public-inbox-clone {{.Inbox}}</code></pre>
   <p>Plain git clones one part:</p>
   <pre class="command"><code>git clone --mirror {{.Inbox}}0 {{.List}}/git/0.git</code></pre>
+  {{- if .Mirror}}
+  <p>
+    Both commands are answered by GitHub, where every part is mirrored to a repository of its
+    own: part 0 is <a href="{{.Mirror}}">{{.Mirror}}</a>, and the others are numbered the same
+    way. The mirror is a few minutes behind this site.
+  </p>
+  {{- end}}
   <p>
     In a part, every commit is one message, stored as a file named <code>m</code>. So git
     itself reads the archive:

@@ -115,6 +115,9 @@ type Config struct {
 	// Build names the build of the site, shown in the footer.
 	Build string
 
+	// Mirror is where the parts of the archive are mirrored, if anywhere.
+	Mirror Mirror
+
 	// Now is the clock ages are measured against. Nil means time.Now.
 	Now func() time.Time
 }
@@ -230,8 +233,18 @@ func (s *Server) Handler() http.Handler {
 
 	// Everything else is public-inbox's, under its own paths and, with
 	// its whole interface, under /lore/.
-	mux.Handle(lorePrefix+"/", http.StripPrefix(lorePrefix, s.proxy))
+	lore := http.StripPrefix(lorePrefix, s.proxy)
+	mux.Handle(lorePrefix+"/", lore)
 	mux.Handle("/", s.proxy)
+
+	// A clone of a part starts with the part's refs, under the short
+	// address of the part and under the address of the part's
+	// repository. A mirrored part is cloned from the mirror.
+	part := "{" + partValue + "}" + refsPath
+	mux.HandleFunc("GET "+list+part, s.partRefs(s.proxy))
+	mux.HandleFunc("GET "+list+partsDirectory+part, s.partRefs(s.proxy))
+	mux.HandleFunc("GET "+lorePrefix+list+part, s.partRefs(lore))
+	mux.HandleFunc("GET "+lorePrefix+list+partsDirectory+part, s.partRefs(lore))
 
 	// Text goes out compressed, whichever of the handlers wrote the text.
 	return compress(mux)
@@ -254,13 +267,17 @@ func (s *Server) site(query string) site {
 	if err != nil || !ok {
 		return known
 	}
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
-	}
-	known.SyncedAge = age(now().Sub(mark))
+	known.SyncedAge = age(s.now().Sub(mark))
 	known.SyncedAt = mark.UTC().Format(dateLayout) + " UTC"
 	return known
+}
+
+// now reads the clock of the site.
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 // age words how long ago something happened, to the nearest unit a reader

@@ -42,12 +42,16 @@ func runServe(args []string) error {
 	listName := flags.String("list", "", "name of the list (default: the repository's name)")
 	listen := flags.String("listen", defaultListen, "address the site listens on")
 	upstream := flags.String("upstream", defaultUpstream, "address of public-inbox-httpd")
+	mirror := flags.String("mirror", "", "address of a part's repository at a mirror, without the part's number (default: no mirror)")
+	mirrored := flags.String("mirrored", "", "directory with a file per mirrored part, touched after each push of the part")
 	flags.Usage = func() {
 		fmt.Fprint(flags.Output(), `usage: nixlore serve [flags]
 
 Serves the pages of the archive from the spool and from the patches
 public-inbox holds, and passes everything a program reads (raw messages,
-mboxes, feeds, git) to public-inbox-httpd.
+mboxes, feeds, git) to public-inbox-httpd. With -mirror and -mirrored, a
+clone of a part that was pushed to the mirror in the last hour is sent to
+the mirror.
 
 `)
 		flags.PrintDefaults()
@@ -69,6 +73,9 @@ mboxes, feeds, git) to public-inbox-httpd.
 	if err != nil || target.Host == "" {
 		return fmt.Errorf("upstream %q is not a URL", *upstream)
 	}
+	if (*mirror == "") != (*mirrored == "") {
+		return errors.New("-mirror and -mirrored go together")
+	}
 	list := mail.List{Name: *listName, Domain: *domain}
 	if list.Name == "" {
 		list.Name = repo.Name
@@ -80,6 +87,7 @@ mboxes, feeds, git) to public-inbox-httpd.
 		Spool:    store,
 		Upstream: target,
 		Build:    build,
+		Mirror:   web.Mirror{Prefix: *mirror, Marks: *mirrored},
 	}
 	site, err := web.New(config)
 	if err != nil {

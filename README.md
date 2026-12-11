@@ -127,11 +127,19 @@ $ nix run .#dev
 
 To put it on a server, `nix run .#deploy -- <ssh host> <public url>` copies
 the bundle and its closure into the machine's `/nix/store` and installs
-five systemd units. The machine needs no Nix. A GitHub token in
+seven systemd units. The machine needs no Nix. A GitHub token in
 `/etc/nixlore/github.env` turns on the sync, which runs every minute and
 fetches only the threads that changed. Older threads come from
 `nixlore-backfill.service`, which walks a range of numbers given in
 `/etc/nixlore/backfill.env`.
+
+The same token turns on the mirror. Every ten minutes each part of the
+archive is pushed to a repository at GitHub, part 0 to
+`fzakaria/nixlore-nixpkgs-0`, and while those pushes succeed the site
+redirects a `git clone` of a part to its repository, so GitHub pays for
+the bandwidth of a clone. The repositories are made by hand ahead of the
+parts, and the token needs "Contents: read and write" on them and nothing
+else.
 
 ## Development
 
