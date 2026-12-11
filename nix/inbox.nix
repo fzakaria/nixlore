@@ -6,6 +6,8 @@
 #   nixlore-inbox backfill <state dir> <newest> <oldest>
 #                                                   fetch a range of numbers
 #   nixlore-inbox mirror <state dir>                push the parts to GitHub
+#   nixlore-inbox watch  <state dir> <listen>       mail the owner if the
+#                                                   archive has stopped
 #   nixlore-inbox serve  <state dir> <listen>       run public-inbox-httpd
 #   nixlore-inbox web    <state dir> <listen> <public-inbox address>
 #                                                   run the site in front
@@ -20,6 +22,7 @@
 #                 and pending-backfill, the same for a backfill
 #   nixpkgs.git   the commits of the pull requests
 #   mirrored/     one file per part, touched when the part was pushed
+#   watch.json    the problems the owner was last mailed about
 #
 # The local run (`nix run .#dev`), the end-to-end check and the server all
 # go through this command, so they cannot drift apart.
@@ -70,6 +73,7 @@ pkgs.writeShellApplication {
       echo "       nixlore-inbox sync <state dir>" >&2
       echo "       nixlore-inbox backfill <state dir> <newest number> <oldest number>" >&2
       echo "       nixlore-inbox mirror <state dir>" >&2
+      echo "       nixlore-inbox watch <state dir> <listen address of the site>" >&2
       echo "       nixlore-inbox serve <state dir> <listen address>" >&2
       echo "       nixlore-inbox web <state dir> <listen address> <public-inbox address>" >&2
       exit 2
@@ -244,6 +248,26 @@ pkgs.writeShellApplication {
             push --quiet "$mirror$number" ${partBranch}:${partBranch}
           touch "$state/mirrored/$number"
         done
+        ;;
+
+      watch)
+        if [ "$#" -ne 3 ]; then
+          usage
+        fi
+        if [ -z "''${NIXLORE_ALERT_TO:-}" ]; then
+          echo "nixlore-inbox: watch needs NIXLORE_ALERT_TO, the address to mail" >&2
+          exit 1
+        fi
+
+        # The site is asked on the loopback address, whatever address
+        # the site listens on. The front page is the site's own, and the
+        # feed comes through the site from public-inbox, so the two
+        # together show that both servers answer.
+        port=''${3##*:}
+        exec nixlore watch -spool "$state/spool" -mirrored "$state/mirrored" \
+          -state "$state/watch.json" -name ${domain} -to "$NIXLORE_ALERT_TO" \
+          -probe "http://127.0.0.1:$port/" \
+          -probe "http://127.0.0.1:$port/${inbox}/new.atom"
         ;;
 
       serve)

@@ -5,6 +5,7 @@
 //	nixlore mail      converts spooled threads into a Maildir of messages
 //	nixlore serve     serves pages about the threads, in front of public-inbox
 //	nixlore sendmail  posts a mail reply to GitHub as a comment or review
+//	nixlore watch     mails the owner when the archive stops keeping up
 //
 // Fetching and converting are separate so the archive can be converted
 // again without fetching again, and so each can be run by hand on a few
@@ -37,6 +38,7 @@ commands:
   catalog   bring the spool's catalog up to date, from the spool, and compact it
   serve     serve the pages of the archive, in front of public-inbox
   sendmail  post a mail reply to GitHub, as a mail client's sendmail
+  watch     mail the owner when the sync, the mirror or the site is down
   version   print the version
 
 Run "nixlore <command> -h" for the flags of a command.
@@ -53,6 +55,7 @@ func main() {
 		"catalog":  runCatalog,
 		"serve":    runServe,
 		"sendmail": runSendmail,
+		"watch":    runWatch,
 		"version": func([]string) error {
 			fmt.Println(version, build)
 			return nil

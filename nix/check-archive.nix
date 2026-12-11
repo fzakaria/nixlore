@@ -97,5 +97,15 @@ pkgs.runCommand "nixlore-archive-check"
     fi
     echo "ok: $refs leads to the mirror"
 
+    # The watcher finds nothing wrong with a site that answers and a
+    # mirror that was just pushed, so it mails nobody, and remembers
+    # that it reported no problem.
+    NIXLORE_ALERT_TO=owner@example.com nixlore-inbox watch "$state" 127.0.0.1:8080
+    if ! grep --quiet --fixed-strings '"problems": null' "$state/watch.json"; then
+      echo "FAIL: the watcher found a problem: $(cat "$state/watch.json")" >&2
+      exit 1
+    fi
+    echo "ok: the watcher finds nothing wrong"
+
     touch $out
   ''

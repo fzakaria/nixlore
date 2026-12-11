@@ -1,0 +1,12 @@
+# Runs nixlore-watch.service every five minutes. A look costs two requests
+# to the site on the loopback address and no request to GitHub.
+[Unit]
+Description=nixlore, look at the archive every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

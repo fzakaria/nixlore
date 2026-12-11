@@ -1,0 +1,17 @@
+# systemd unit for one look at nixlore: whether the sync and the mirror
+# keep up and the site answers, with a mail to the owner when that
+# changes. /etc/nixlore/alert.env is managed by hand and holds
+# NIXLORE_ALERT_TO=..., the address to mail. /etc/nixlore/env is generated
+# by deploy/setup.sh.
+[Unit]
+Description=nixlore, one look at whether the archive keeps up
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nixlore
+Group=nixlore
+EnvironmentFile=/etc/nixlore/env
+EnvironmentFile=/etc/nixlore/alert.env
+ExecStart=/opt/nixlore/bin/nixlore-inbox watch /var/lib/nixlore ${LISTEN}

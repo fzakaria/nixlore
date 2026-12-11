@@ -40,7 +40,7 @@ ENV_END
 # Create the inbox, or point an existing one at the new bundle's files.
 runuser -u nixlore -- "$BUNDLE/bin/nixlore-inbox" setup "$STATE" "$PUBLIC_URL"
 
-for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer; do
+for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer nixlore-watch.service nixlore-watch.timer; do
   install -m 644 "$BUNDLE/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
@@ -56,6 +56,17 @@ if [ -f /etc/nixlore/github.env ]; then
 else
   systemctl disable --now nixlore-sync.timer nixlore-mirror.timer > /dev/null 2>&1 || true
   echo "nixlore: no /etc/nixlore/github.env, so the sync and mirror timers are off"
+fi
+
+# The watcher mails the owner when the archive stops keeping up. The
+# address is not part of the bundle: /etc/nixlore/alert.env is managed by
+# hand and holds NIXLORE_ALERT_TO=... Without the file nobody is mailed.
+if [ -f /etc/nixlore/alert.env ]; then
+  systemctl enable --now nixlore-watch.timer
+  echo "nixlore: watch timer is on"
+else
+  systemctl disable --now nixlore-watch.timer > /dev/null 2>&1 || true
+  echo "nixlore: no /etc/nixlore/alert.env, so nobody is mailed about a failure"
 fi
 
 echo "nixlore serving $PUBLIC_URL on port ${LISTEN##*:}"

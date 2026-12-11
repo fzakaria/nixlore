@@ -150,7 +150,7 @@ $ nix run .#dev
 
 To put it on a server, `nix run .#deploy -- <ssh host> <public url>` copies
 the bundle and its closure into the machine's `/nix/store` and installs
-seven systemd units. The machine needs no Nix. A GitHub token in
+nine systemd units. The machine needs no Nix. A GitHub token in
 `/etc/nixlore/github.env` turns on the sync, which runs every minute and
 fetches only the threads that changed. Older threads come from
 `nixlore-backfill.service`, which walks a range of numbers given in
@@ -163,6 +163,15 @@ redirects a `git clone` of a part to its repository, so GitHub pays for
 the bandwidth of a clone. The repositories are made by hand ahead of the
 parts, and the token needs "Contents: read and write" on them and nothing
 else.
+
+An address in `/etc/nixlore/alert.env`, as `NIXLORE_ALERT_TO=...`, turns on
+the watcher. Every five minutes it checks that the sync is under half an
+hour behind, that the last push to the mirror is under an hour old, and
+that the site answers. It mails that address when one of those stops being
+true, when the set of problems changes, once a day while they last, and
+when they are over. The mail leaves through the gateway exe.dev gives its
+machines, which delivers to the owner of the machine; `nixlore watch
+-gateway` names another.
 
 ## Development
 
