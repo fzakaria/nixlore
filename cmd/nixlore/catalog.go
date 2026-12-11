@@ -11,8 +11,9 @@ import (
 )
 
 // runCatalog brings the catalog of a spool up to date with what the
-// catalog records today, from the threads the spool already holds. The
-// command asks GitHub nothing.
+// catalog records today, from the threads the spool already holds, and
+// then drops the lines that no longer count. The command asks GitHub
+// nothing, and may run beside a fetch.
 func runCatalog(args []string) error {
 	flags := flag.NewFlagSet("catalog", flag.ContinueOnError)
 	spoolDir := flags.String("spool", defaultSpool, "directory of the fetched threads")
@@ -37,10 +38,18 @@ func runCatalog(args []string) error {
 		}
 		return github.Decode(repo.Owner, repo.Name, raw)
 	}
-	refreshed, err := catalog.Refresh(store.Path(catalog.FileName), read)
+	path := store.Path(catalog.FileName)
+	refreshed, err := catalog.Refresh(path, read)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("refreshed %d entries of the catalog\n", refreshed)
+
+	// A refresh leaves a stale line for every entry it rewrote.
+	kept, dropped, err := catalog.Compact(path)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("compacted the catalog: kept %d lines, dropped %d\n", kept, dropped)
 	return nil
 }

@@ -131,11 +131,24 @@ The GitHub token is read from $%s.
 			numbers = append(numbers, update.Number)
 		}
 		fmt.Fprintf(os.Stderr, "%d threads updated, %d of them already in the spool\n", len(updates), len(updates)-len(numbers))
+
+		// Every thread fetched again leaves a stale line in the catalog.
+		// The sync has just counted them, so the sync is where a catalog
+		// with too many is compacted.
+		if held.Bloated() {
+			kept, dropped, err := catalog.Compact(store.Path(catalog.FileName))
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "compacted the catalog: kept %d lines, dropped %d\n", kept, dropped)
+		}
 	}
 
 	// Fetch the threads, several at a time. Each answer is stored, added
 	// to the catalog, and read for the addresses of its commits. The
-	// handler runs for one answer at a time, so the files need no lock.
+	// handler runs for one answer at a time, so the files need no lock
+	// within this run. The catalog has a lock of its own against the
+	// other runs that write it.
 	fmt.Fprintf(os.Stderr, "fetching %d threads\n", len(numbers))
 	done := 0
 	err = client.Threads(ctx, repo.Owner, repo.Name, numbers, *jobs, func(number int, raw json.RawMessage, err error) error {

@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -128,17 +127,18 @@ type Server struct {
 	client   *http.Client
 	styleURL string
 
-	// The catalog is loaded again when its file changes.
+	// The catalog follows its file: what the fetcher appends is read
+	// at the next look.
 	catalogMutex sync.Mutex
 
 	// summaryOf is the catalog the held summary was counted from. The
 	// statistics page counts a catalog once for each load.
-	summaryMutex   sync.Mutex
-	summaryOf      *catalog.Catalog
-	summaryHeld    *summary
-	catalogLoaded  *catalog.Catalog
-	catalogStamp   string
-	catalogChecked time.Time
+	summaryMutex    sync.Mutex
+	summaryOf       *catalog.Catalog
+	summaryHeld     *summary
+	catalogLoaded   *catalog.Catalog
+	catalogFollower *catalog.Follower
+	catalogChecked  time.Time
 }
 
 // site is what every page knows about the site.
@@ -304,8 +304,8 @@ func (s *Server) render(writer http.ResponseWriter, status int, page string, dat
 	_, _ = writer.Write([]byte(body.String()))
 }
 
-// catalog returns the catalog, loading it again when its file has changed
-// since the last look.
+// catalog returns the catalog, with the lines read that were appended to
+// its file since the last look.
 func (s *Server) catalog() (*catalog.Catalog, error) {
 	s.catalogMutex.Lock()
 	defer s.catalogMutex.Unlock()
@@ -317,22 +317,16 @@ func (s *Server) catalog() (*catalog.Catalog, error) {
 	}
 	s.catalogChecked = time.Now()
 
-	// The size and the time of the file tell whether it changed. A file
-	// that does not exist has an empty stamp of its own.
-	path := s.Spool.Path(catalog.FileName)
-	stamp := "absent"
-	if info, err := os.Stat(path); err == nil {
-		stamp = strconv.FormatInt(info.Size(), 10) + "@" + info.ModTime().String()
+	// The follower reads only what is new, so a look at a long file
+	// that grew by a few lines costs little.
+	if s.catalogFollower == nil {
+		s.catalogFollower = catalog.NewFollower(s.Spool.Path(catalog.FileName))
 	}
-	if s.catalogLoaded != nil && stamp == s.catalogStamp {
-		return s.catalogLoaded, nil
-	}
-
-	loaded, err := catalog.Load(path)
+	loaded, err := s.catalogFollower.Catalog()
 	if err != nil {
 		return nil, err
 	}
-	s.catalogLoaded, s.catalogStamp = loaded, stamp
+	s.catalogLoaded = loaded
 	return loaded, nil
 }
 
