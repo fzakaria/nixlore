@@ -190,10 +190,13 @@ parse back into GitHub objects, which is what makes replying work.
 
 ## Status
 
-The instance holds a slice of nixpkgs history, not all 600,000 threads, and
-`nixlore sendmail` has only been run against a stand-in for GitHub's API. Maintainers' queues and package health
-are better served by [Maintainer Mode], which each pull request page links
-to.
+The instance holds a slice of nixpkgs history, not all 600,000 threads.
+`nixlore sendmail` has posted comments and a reply in a review thread to
+GitHub, on a test issue and a test pull request of this repository, one of
+them through `git send-email`. An approval has only reached GitHub's
+refusal to let an account approve its own pull request. Maintainers' queues
+and package health are better served by [Maintainer Mode], which each pull
+request page links to.
 
 Not affiliated with NixOS or GitHub.
 

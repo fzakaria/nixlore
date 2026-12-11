@@ -210,3 +210,28 @@ func TestPostFailure(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestPostFailureReasons checks that the reasons GitHub lists for a
+// refusal reach the error, since the message of such a refusal only
+// repeats the status. The stand-in answers 422 the two ways GitHub does:
+// with the reasons as texts, which is how GitHub refuses an approval of
+// one's own pull request, and with the reasons as objects.
+func TestPostFailureReasons(t *testing.T) {
+	cases := map[string]string{
+		`{"message": "Unprocessable Entity", "errors": ["Review Can not approve your own pull request"]}`: "GitHub answered 422 Unprocessable Entity: Review Can not approve your own pull request",
+		`{"message": "Validation Failed", "errors": [{"resource": "PullRequestReviewComment", "code": "invalid", "field": "in_reply_to", "message": "in_reply_to is not a comment of this pull request"}, {"resource": "Issue", "code": "missing_field", "field": "body"}]}`: "GitHub answered 422 Unprocessable Entity: Validation Failed: in_reply_to is not a comment of this pull request; Issue body missing_field",
+	}
+	for answer, wanted := range cases {
+		api := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			writer.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(writer, answer)
+		}))
+		poster := Poster{Endpoint: api.URL, Token: "secret", Owner: "NixOS", Repo: "nixpkgs"}
+
+		_, err := poster.Post(context.Background(), Action{Kind: Approve, Number: 4242})
+		if err == nil || err.Error() != wanted {
+			t.Errorf("err = %v, want %s", err, wanted)
+		}
+		api.Close()
+	}
+}

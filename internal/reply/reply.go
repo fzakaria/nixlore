@@ -77,6 +77,9 @@ const (
 	// errorBodyLimit bounds how much of a refusal is read.
 	errorBodyLimit = 64 * 1024
 
+	// reasonSeparator goes between the reasons of one refusal.
+	reasonSeparator = "; "
+
 	// signatureSeparator is the line a mail client puts before the
 	// signature.
 	signatureSeparator = "-- "
@@ -271,15 +274,67 @@ func (p Poster) Post(ctx context.Context, action Action) (string, error) {
 		return "", err
 	}
 
-	// GitHub says why it refused in the message of its answer.
-	var decoded struct {
-		Message string `json:"message"`
-		HTMLURL string `json:"html_url"`
-	}
-	_ = json.Unmarshal(answer, &decoded)
 	isSuccess := response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices
 	if !isSuccess {
-		return "", fmt.Errorf("GitHub answered %s: %s", response.Status, decoded.Message)
+		return "", fmt.Errorf("GitHub answered %s: %s", response.Status, refusal(response.StatusCode, answer))
 	}
-	return decoded.HTMLURL, nil
+
+	// What GitHub created has an address a person can open.
+	var created struct {
+		HTMLURL string `json:"html_url"`
+	}
+	_ = json.Unmarshal(answer, &created)
+	return created.HTMLURL, nil
+}
+
+// refusal words why GitHub refused a request, from the answer to the
+// request. GitHub gives a message and, for a request it understood and
+// would not carry out, a list of reasons. The message of such an answer
+// often only repeats the status, and is then left out.
+func refusal(status int, answer []byte) string {
+	var decoded struct {
+		Message string            `json:"message"`
+		Errors  []json.RawMessage `json:"errors"`
+	}
+	_ = json.Unmarshal(answer, &decoded)
+
+	var reasons []string
+	for _, raw := range decoded.Errors {
+		if reason := refusalReason(raw); reason != "" {
+			reasons = append(reasons, reason)
+		}
+	}
+	if len(reasons) == 0 {
+		return decoded.Message
+	}
+
+	listed := strings.Join(reasons, reasonSeparator)
+	if decoded.Message == "" || decoded.Message == http.StatusText(status) {
+		return listed
+	}
+	return decoded.Message + ": " + listed
+}
+
+// refusalReason words one reason of a refusal. GitHub writes a reason as
+// a text, or as an object that names what was wrong with which field of
+// which resource, with or without a message of its own.
+func refusalReason(raw json.RawMessage) string {
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+
+	var detail struct {
+		Resource string `json:"resource"`
+		Field    string `json:"field"`
+		Code     string `json:"code"`
+		Message  string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &detail); err != nil {
+		return ""
+	}
+	if detail.Message != "" {
+		return detail.Message
+	}
+	return strings.Join(strings.Fields(detail.Resource+" "+detail.Field+" "+detail.Code), " ")
 }
