@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -222,6 +223,72 @@ func TestReserve(t *testing.T) {
 		}
 		if waits != wantWaits {
 			t.Errorf("reserve %d: waited %d times, want %d", reserve, waits, wantWaits)
+		}
+	}
+}
+
+// TestRetryInternalError checks that the failure GitHub reports as
+// "Something went wrong while executing your query" is tried again. GitHub
+// answers so with status 200 and an error that has no type, when the fault
+// is its own. The fake endpoint fails the first request that way and
+// answers the second, and the client's log names the failure.
+func TestRetryInternalError(t *testing.T) {
+	const node = `{"__typename":"Issue","id":"I_node","number":17,"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}`
+	const failure = "{\"errors\":[{\"message\":\"Something went wrong while executing your query on 2026-12-10T20:50:21Z. Please include `C2B0:1A7674` when reporting this issue.\"}]}"
+	fake, client := newFakeGitHub(t, func(incoming request) (int, string) {
+		if incoming.Count == 1 {
+			return http.StatusOK, failure
+		}
+		return http.StatusOK, threadAnswer(node)
+	})
+	var logged []string
+	client.Logf = func(format string, arguments ...any) {
+		logged = append(logged, fmt.Sprintf(format, arguments...))
+	}
+	if _, err := client.Thread(context.Background(), "NixOS", "nixpkgs", 17); err != nil {
+		t.Fatalf("GitHub's own failure was not retried: %v", err)
+	}
+	if fake.requests.Load() != 2 {
+		t.Errorf("made %d requests, want 2", fake.requests.Load())
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "Something went wrong") || !strings.Contains(logged[0], "attempt 1 of 4") {
+		t.Errorf("logged %q, want one line about the failed attempt", logged)
+	}
+}
+
+// TestReserveLogged checks that a client says so when the client stops to
+// wait for the hourly budget, with what is left, the reserve and the
+// instant of the reset, and says nothing while the budget is above the
+// reserve. The fake endpoint reports 900 points left.
+func TestReserveLogged(t *testing.T) {
+	const answer = `{"data":{"rateLimit":{"remaining":900,"resetAt":"2026-12-09T11:00:00Z"},
+		"repository":{"threads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}`
+	for reserve, waits := range map[int]bool{500: false, 1000: true} {
+		_, client := newFakeGitHub(t, func(request) (int, string) {
+			return http.StatusOK, answer
+		})
+		client.Reserve = reserve
+		var logged []string
+		client.Logf = func(format string, arguments ...any) {
+			logged = append(logged, fmt.Sprintf(format, arguments...))
+		}
+		if _, err := client.UpdatedSince(context.Background(), "NixOS", "nixpkgs", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if !waits {
+			if len(logged) != 0 {
+				t.Errorf("reserve %d: logged %q above the reserve", reserve, logged)
+			}
+			continue
+		}
+		if len(logged) == 0 {
+			t.Errorf("reserve %d: waited without a word", reserve)
+			continue
+		}
+		for _, wanted := range []string{"900 points", "reserve of 1000", "2026-12-09T11:00:00Z"} {
+			if !strings.Contains(logged[0], wanted) {
+				t.Errorf("reserve %d: %q lacks %q", reserve, logged[0], wanted)
+			}
 		}
 	}
 }

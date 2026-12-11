@@ -49,6 +49,12 @@ const (
 	errorTypeNotFound    = "NOT_FOUND"
 	errorTypeRateLimited = "RATE_LIMITED"
 
+	// internalErrorPrefix starts the message of the GraphQL error GitHub
+	// answers with when the fault is its own. The error has no type and
+	// comes with status 200, and the same request succeeds a moment
+	// later.
+	internalErrorPrefix = "Something went wrong while executing your query"
+
 	// retryAfterHeader is how GitHub says how long to back off.
 	retryAfterHeader = "Retry-After"
 
@@ -72,6 +78,11 @@ type Client struct {
 	// a larger reserve, so the sync that shares its token always has
 	// points to spend.
 	Reserve int
+
+	// Logf, when set, is told what a watcher of a long run wants to
+	// know: that an attempt failed and is tried again, and that the
+	// client stopped to wait for the hourly budget.
+	Logf func(format string, arguments ...any)
 
 	// sleep waits, or returns early when the context ends. Tests replace
 	// sleep so that a retry takes no time.
@@ -105,6 +116,13 @@ type temporaryError struct {
 
 func (e *temporaryError) Error() string { return e.cause.Error() }
 func (e *temporaryError) Unwrap() error { return e.cause }
+
+// logf passes a line to Logf, when there is one.
+func (c *Client) logf(format string, arguments ...any) {
+	if c.Logf != nil {
+		c.Logf(format, arguments...)
+	}
+}
 
 // wait sleeps for the duration, or until the context ends.
 func (c *Client) wait(ctx context.Context, duration time.Duration) error {
@@ -147,6 +165,7 @@ func (c *Client) query(ctx context.Context, query string, variables map[string]a
 		if temporary.wait > 0 {
 			pause = temporary.wait
 		}
+		c.logf("github: attempt %d of %d failed, trying again in %s: %v", attempt, maxAttempts, pause, err)
 		if err := c.wait(ctx, pause); err != nil {
 			return err
 		}
@@ -229,7 +248,17 @@ func (c *Client) attempt(ctx context.Context, query string, variables map[string
 	if budget.RateLimit.Remaining > reserve {
 		return nil
 	}
-	return c.wait(ctx, time.Until(budget.RateLimit.ResetAt))
+
+	// The budget is down to the reserve. The wait can take most of an
+	// hour, so the log says that the client is waiting and until when.
+	reset := budget.RateLimit.ResetAt
+	c.logf("github: %d points left of the hourly budget, at the reserve of %d: waiting %s for the reset at %s",
+		budget.RateLimit.Remaining, reserve, max(0, time.Until(reset)).Round(time.Second), reset.UTC().Format(time.RFC3339))
+	if err := c.wait(ctx, time.Until(reset)); err != nil {
+		return err
+	}
+	c.logf("github: the hourly budget was reset, going on")
+	return nil
 }
 
 // isTemporaryStatus says whether an HTTP status is worth another attempt:
@@ -253,6 +282,9 @@ func classify(found []graphQLError) error {
 		case errorTypeNotFound:
 			return fmt.Errorf("%w: %s", ErrNotFound, entry.Message)
 		case errorTypeRateLimited:
+			return &temporaryError{cause: errors.New(entry.Message)}
+		}
+		if strings.HasPrefix(entry.Message, internalErrorPrefix) {
 			return &temporaryError{cause: errors.New(entry.Message)}
 		}
 		messages = append(messages, entry.Type+": "+entry.Message)

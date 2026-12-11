@@ -88,6 +88,12 @@ The GitHub token is read from $%s.
 	}
 	client := &github.Client{Token: token, Reserve: *reserve}
 
+	// A run that stops to wait for GitHub says so, so that a quiet log
+	// is never a guess between waiting and hanging.
+	client.Logf = func(format string, arguments ...any) {
+		fmt.Fprintf(os.Stderr, format+"\n", arguments...)
+	}
+
 	// A backfill names whole ranges of numbers and wants only the gaps.
 	if *missing {
 		numbers = slices.DeleteFunc(numbers, store.Has)
