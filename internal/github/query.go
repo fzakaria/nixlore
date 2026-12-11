@@ -1,5 +1,7 @@
 package github
 
+import "strings"
+
 // threadQuery asks for one issue or pull request with its discussion. The
 // answer's node is what the spool stores, so adding a field here means
 // fetching a thread again to have the field.
@@ -67,6 +69,19 @@ query($owner: String!, $repo: String!, $number: Int!) {
   }
 }
 ` + commentPageFragment
+
+// renderedField is the field of a body that holds its HTML as GitHub
+// renders it, as the field stands in the queries.
+const renderedField = " bodyHTML"
+
+// threadQueryPlain and commentsQueryPlain are threadQuery and
+// commentsQuery without the rendered HTML of any body. GitHub fails to
+// render some comments and then answers the whole request with 502, so a
+// thread GitHub cannot render is fetched as Markdown alone.
+var (
+	threadQueryPlain   = strings.ReplaceAll(threadQuery, renderedField, "")
+	commentsQueryPlain = strings.ReplaceAll(commentsQuery, renderedField, "")
+)
 
 // commentsQuery asks for the next page of a thread's comments. A long
 // discussion is the one connection that often runs past a page.

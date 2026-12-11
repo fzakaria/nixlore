@@ -27,6 +27,17 @@ const (
 	// that set the watermark need not agree to the second.
 	watermarkOverlap = 5 * time.Minute
 
+	// skipPatience is how long a sync keeps its watermark back for a
+	// thread that cannot be fetched. Until then every sync lists the
+	// thread again and tries again. After that the thread is given up,
+	// so the stretch of time each sync lists stays short.
+	skipPatience = 6 * time.Hour
+
+	// outageSkips is how many skipped threads, with none stored, a run
+	// takes for GitHub being down. One thread that cannot be fetched
+	// says nothing about GitHub.
+	outageSkips = 2
+
 	// progressEvery is how many threads pass between progress lines.
 	progressEvery = 100
 
@@ -151,9 +162,19 @@ The GitHub token is read from $%s.
 	// other runs that write it.
 	fmt.Fprintf(os.Stderr, "fetching %d threads\n", len(numbers))
 	done := 0
+	var outcome tally
 	err = client.Threads(ctx, repo.Owner, repo.Name, numbers, *jobs, func(number int, raw json.RawMessage, err error) error {
 		if errors.Is(err, github.ErrNotFound) {
 			fmt.Fprintf(os.Stderr, "#%d is not an issue or a pull request, skipped\n", number)
+			return nil
+		}
+
+		// A thread GitHub cannot serve is skipped, so the thread does not
+		// hold up the others. A run that was stopped is not a thread's
+		// fault.
+		if err != nil && ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "#%d could not be fetched, skipped: %v\n", number, err)
+			outcome.skip(number, err)
 			return nil
 		}
 		if err != nil {
@@ -173,12 +194,16 @@ The GitHub token is read from $%s.
 		fmt.Println(number)
 
 		done++
+		outcome.stored++
 		if done%progressEvery == 0 {
 			fmt.Fprintf(os.Stderr, "fetched %d of %d\n", done, len(numbers))
 		}
 		return nil
 	})
 	if err != nil {
+		return err
+	}
+	if err := outcome.verdict(); err != nil {
 		return err
 	}
 
@@ -190,7 +215,62 @@ The GitHub token is read from $%s.
 	if !listing {
 		return nil
 	}
+
+	// A skipped thread keeps the watermark back, so the next run lists
+	// the thread again, until the patience with the thread runs out.
+	mark, known, err := store.Watermark()
+	if err != nil {
+		return err
+	}
+	if outcome.holdsWatermark(mark, known, started) {
+		fmt.Fprintf(os.Stderr, "the watermark stays at %s, so the next run fetches the skipped threads again: %v\n", mark.Format(time.RFC3339), outcome.skipped)
+		return nil
+	}
+	if len(outcome.skipped) > 0 {
+		fmt.Fprintf(os.Stderr, "giving up on the skipped threads, which GitHub may list again: %v\n", outcome.skipped)
+	}
 	return store.SetWatermark(started)
+}
+
+// tally counts how the threads of one run fared.
+type tally struct {
+	// stored counts the threads that were fetched and stored.
+	stored int
+
+	// skipped holds the numbers of the threads that could not be
+	// fetched, and cause is why the first of them could not.
+	skipped []int
+	cause   error
+}
+
+// skip records a thread that could not be fetched.
+func (t *tally) skip(number int, cause error) {
+	if len(t.skipped) == 0 {
+		t.cause = cause
+	}
+	t.skipped = append(t.skipped, number)
+}
+
+// verdict returns the failure of a run, if the run failed. A run that
+// stored some threads succeeded whatever it skipped. A run that skipped
+// several threads and stored none failed: GitHub is then likely down for
+// every thread, and the run is worth repeating as it was.
+func (t tally) verdict() error {
+	if t.stored > 0 || len(t.skipped) < outageSkips {
+		return nil
+	}
+	return fmt.Errorf("none of %d threads could be fetched: %w", len(t.skipped), t.cause)
+}
+
+// holdsWatermark says whether a sync that started at the given instant
+// leaves its watermark where it is. The sync does so when it skipped a
+// thread and the watermark, if the spool has one, is younger than
+// skipPatience.
+func (t tally) holdsWatermark(mark time.Time, known bool, started time.Time) bool {
+	if len(t.skipped) == 0 || !known {
+		return false
+	}
+	return started.Sub(mark) < skipPatience
 }
 
 // fetchSince works out the instant a listing run starts from: the -since

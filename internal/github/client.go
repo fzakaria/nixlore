@@ -112,6 +112,26 @@ type envelope struct {
 type temporaryError struct {
 	cause error
 	wait  time.Duration
+
+	// status is the HTTP status GitHub answered with, or zero when the
+	// failure came without an answer.
+	status int
+}
+
+// rendering says whether a thread is asked for with the HTML GitHub
+// renders of every body, or with the Markdown alone.
+type rendering int
+
+const (
+	withHTML rendering = iota
+	markdownOnly
+)
+
+// serverFailure reports whether a request failed, after all its attempts,
+// because GitHub answered with a failure of its own.
+func serverFailure(err error) bool {
+	var temporary *temporaryError
+	return errors.As(err, &temporary) && temporary.status >= http.StatusInternalServerError
 }
 
 func (e *temporaryError) Error() string { return e.cause.Error() }
@@ -219,7 +239,7 @@ func (c *Client) attempt(ctx context.Context, query string, variables map[string
 			return failure
 		}
 		seconds, _ := strconv.Atoi(response.Header.Get(retryAfterHeader))
-		return &temporaryError{cause: failure, wait: time.Duration(seconds) * time.Second}
+		return &temporaryError{cause: failure, wait: time.Duration(seconds) * time.Second, status: response.StatusCode}
 	}
 
 	// A GraphQL error comes with status 200.
@@ -292,9 +312,10 @@ func classify(found []graphQLError) error {
 	return fmt.Errorf("github graphql: %s", strings.Join(messages, "; "))
 }
 
-// snippet is the start of a response body, for an error message.
+// snippet is the start of a response body, for an error message. The
+// body is put on one line, so that a page of HTML stays one line of a log.
 func snippet(body []byte) string {
-	text := strings.TrimSpace(string(body))
+	text := strings.Join(strings.Fields(string(body)), " ")
 	if len(text) > errorBodyLimit {
 		return text[:errorBodyLimit] + "..."
 	}
@@ -312,7 +333,28 @@ type commentPage struct {
 // answered with, as JSON for Decode and for the spool. The comments of the
 // thread are complete: the pages after the first are fetched and joined
 // into the node.
+//
+// GitHub fails to render the HTML of some comments, and answers every
+// request for their thread with a server failure. Such a thread is
+// fetched once more without the HTML of its bodies, which a reader of the
+// node then has to do without.
 func (c *Client) Thread(ctx context.Context, owner, repo string, number int) (json.RawMessage, error) {
+	node, err := c.thread(ctx, owner, repo, number, withHTML)
+	if err == nil || !serverFailure(err) {
+		return node, err
+	}
+	c.logf("github: #%d cannot be fetched with its rendered HTML, fetching it without: %v", number, err)
+	return c.thread(ctx, owner, repo, number, markdownOnly)
+}
+
+// thread fetches one issue or pull request, with the HTML of its bodies
+// or without.
+func (c *Client) thread(ctx context.Context, owner, repo string, number int, bodies rendering) (json.RawMessage, error) {
+	first, further := threadQuery, commentsQuery
+	if bodies == markdownOnly {
+		first, further = threadQueryPlain, commentsQueryPlain
+	}
+
 	// The first request returns the whole thread with one page of each
 	// connection.
 	var answer struct {
@@ -321,7 +363,7 @@ func (c *Client) Thread(ctx context.Context, owner, repo string, number int) (js
 		} `json:"repository"`
 	}
 	variables := map[string]any{"owner": owner, "repo": repo, "number": number}
-	if err := c.query(ctx, threadQuery, variables, &answer); err != nil {
+	if err := c.query(ctx, first, variables, &answer); err != nil {
 		return nil, fmt.Errorf("fetch #%d: %w", number, err)
 	}
 	node := answer.Repository.Node
@@ -354,7 +396,7 @@ func (c *Client) Thread(ctx context.Context, owner, repo string, number int) (js
 			} `json:"node"`
 		}
 		variables := map[string]any{"id": id, "cursor": comments.PageInfo.EndCursor}
-		if err := c.query(ctx, commentsQuery, variables, &next); err != nil {
+		if err := c.query(ctx, further, variables, &next); err != nil {
 			return nil, fmt.Errorf("fetch #%d: more comments: %w", number, err)
 		}
 		comments.Nodes = append(comments.Nodes, next.Node.Comments.Nodes...)

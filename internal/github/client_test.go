@@ -292,3 +292,55 @@ func TestReserveLogged(t *testing.T) {
 		}
 	}
 }
+
+// TestThreadWithoutRenderedHTML checks that a thread GitHub cannot render
+// is fetched without its rendered HTML. GitHub answers 502 for some
+// threads whenever the HTML of a comment is asked for, and answers the
+// same thread when only the Markdown is. The fake endpoint fails every
+// request that names the HTML field, as GitHub did for #331833. The
+// client gives the full request its usual attempts, then asks once more
+// without the field, and says so in its log.
+func TestThreadWithoutRenderedHTML(t *testing.T) {
+	const node = `{"__typename":"Issue","id":"I_node","number":17,"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}`
+	fake, client := newFakeGitHub(t, func(incoming request) (int, string) {
+		if strings.Contains(incoming.Query, "bodyHTML") {
+			return http.StatusBadGateway, "bad gateway"
+		}
+		return http.StatusOK, threadAnswer(node)
+	})
+	var logged []string
+	client.Logf = func(format string, arguments ...any) {
+		logged = append(logged, fmt.Sprintf(format, arguments...))
+	}
+	if _, err := client.Thread(context.Background(), "NixOS", "nixpkgs", 17); err != nil {
+		t.Fatalf("the thread was not fetched without its HTML: %v", err)
+	}
+	if want := int32(maxAttempts + 1); fake.requests.Load() != want {
+		t.Errorf("made %d requests, want %d", fake.requests.Load(), want)
+	}
+	if last := logged[len(logged)-1]; !strings.Contains(last, "#17") || !strings.Contains(last, "without") {
+		t.Errorf("the last line logged is %q, want word of the fetch without HTML", last)
+	}
+
+	// A failure that is not GitHub's own is not answered that way.
+	refused, forbidden := newFakeGitHub(t, func(request) (int, string) {
+		return http.StatusUnauthorized, "bad credentials"
+	})
+	if _, err := forbidden.Thread(context.Background(), "NixOS", "nixpkgs", 17); err == nil {
+		t.Error("a refused request succeeded")
+	}
+	if refused.requests.Load() != 1 {
+		t.Errorf("a refused request was made %d times, want once", refused.requests.Load())
+	}
+}
+
+// TestSnippet checks that the part of an error response quoted in a
+// message is one line. GitHub's 502 is a page of HTML over seven lines,
+// which filled the journal with a line of markup each.
+func TestSnippet(t *testing.T) {
+	const page = "<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n<center><h1>502 Bad Gateway</h1></center>\r\n</body>\r\n</html>\r\n"
+	const want = "<html> <head><title>502 Bad Gateway</title></head> <body> <center><h1>502 Bad Gateway</h1></center> </body> </html>"
+	if got := snippet([]byte(page)); got != want {
+		t.Errorf("snippet = %q, want %q", got, want)
+	}
+}
