@@ -75,11 +75,9 @@ clone from nixlore.dev is redirected there:
 | 0    | [fzakaria/nixlore-nixpkgs-0] |
 | 1    | [fzakaria/nixlore-nixpkgs-1] |
 
-`nixlore-nixpkgs-2` to `nixlore-nixpkgs-9` exist already and stay empty until
-the archive reaches them. The parts are numbered in the order the mail was
-imported, which is not the order of the threads: the import began with the
-newest threads and went back from there. In a part, every commit is one
-message, stored as a file named `m`, so plain git reads the archive:
+`nixlore-nixpkgs-2` to `nixlore-nixpkgs-9` stay empty until the archive
+reaches them. In a part, every commit is one message, stored as a file named
+`m`, so plain git reads the archive:
 
 ```console
 $ git clone --mirror https://github.com/fzakaria/nixlore-nixpkgs-0
@@ -149,29 +147,13 @@ $ nix run .#dev
 ```
 
 To put it on a server, `nix run .#deploy -- <ssh host> <public url>` copies
-the bundle and its closure into the machine's `/nix/store` and installs
-nine systemd units. The machine needs no Nix. A GitHub token in
+the bundle and its closure into the machine's `/nix/store` and installs its
+systemd units. The machine needs no Nix. A GitHub token in
 `/etc/nixlore/github.env` turns on the sync, which runs every minute and
-fetches only the threads that changed. Older threads come from
-`nixlore-backfill.service`, which walks a range of numbers given in
-`/etc/nixlore/backfill.env`.
-
-The same token turns on the mirror. Every ten minutes each part of the
-archive is pushed to a repository at GitHub, part 0 to
-`fzakaria/nixlore-nixpkgs-0`, and while those pushes succeed the site
-redirects a `git clone` of a part to its repository, so GitHub pays for
-the bandwidth of a clone. The repositories are made by hand ahead of the
-parts, and the token needs "Contents: read and write" on them and nothing
-else.
-
-An address in `/etc/nixlore/alert.env`, as `NIXLORE_ALERT_TO=...`, turns on
-the watcher. Every five minutes it checks that the sync is under half an
-hour behind, that the last push to the mirror is under an hour old, and
-that the site answers. It mails that address when one of those stops being
-true, when the set of problems changes, once a day while they last, and
-when they are over. The mail leaves through the gateway exe.dev gives its
-machines, which delivers to the owner of the machine; `nixlore watch
--gateway` names another.
+fetches only the threads that changed, and the push of each part to its
+repository at GitHub, for which the token needs "Contents: read and write"
+on those repositories. Older threads come from `nixlore-backfill.service`,
+which walks a range of numbers given in `/etc/nixlore/backfill.env`.
 
 ## Development
 
@@ -186,33 +168,15 @@ $ nix fmt
 
 Putting GitHub activity into mail is not a new idea. Leah Neukirchen has run
 [void-packages through public-inbox][voidlinux-github] since 2019, with
-[gh-mailinglist-notifications] turning webhook deliveries into mail.
-[hubmail] exports issues and pull requests as mail through the API, and
-[issue2mbox] and [gien] do the same for issues. [GitGitGadget] and
-[pull-request-mailer] go the other way and send a pull request to a real
-list for review.
-
-nixlore polls the API, so it needs no webhook or admin rights and can go
-back through history. Each commit is its own patch message with review
-comments threaded under the patch that touches the file, and Message-IDs
-parse back into GitHub objects, which is what makes replying work.
-
-## Status
-
-The instance holds a slice of nixpkgs history, not all 600,000 threads.
-`nixlore sendmail` has posted comments and a reply in a review thread to
-GitHub, on a test issue and a test pull request of this repository, one of
-them through `git send-email`. An approval has only reached GitHub's
-refusal to let an account approve its own pull request. Maintainers' queues
-and package health are better served by [Maintainer Mode], which each pull
-request page links to.
+[gh-mailinglist-notifications]. [hubmail], [issue2mbox] and [gien] export
+threads as mail through the API, and [GitGitGadget] and
+[pull-request-mailer] send a pull request to a real list for review.
 
 Not affiliated with NixOS or GitHub.
 
 [NixOS/nixpkgs]: https://github.com/NixOS/nixpkgs
 [public-inbox]: https://public-inbox.org/README.html
 [lore.kernel.org]: https://lore.kernel.org
-[Maintainer Mode]: https://maintainermode.org
 [fzakaria/nixlore-nixpkgs-0]: https://github.com/fzakaria/nixlore-nixpkgs-0
 [fzakaria/nixlore-nixpkgs-1]: https://github.com/fzakaria/nixlore-nixpkgs-1
 [voidlinux-github]: https://inbox.vuxu.org/voidlinux-github/
