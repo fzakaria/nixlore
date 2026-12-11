@@ -22,13 +22,6 @@
 {{define "content"}}
 <article class="guide wide">
   <h1>The archive in numbers</h1>
-  <p class="lead">
-    What the archive holds of {{.Owner}}/{{.Repo}}, counted by the year and the month a thread
-    was opened in. The numbers cover threads <a href="/{{.List}}/{{.Summary.Lowest}}">#{{.Summary.Lowest}}</a>
-    to <a href="/{{.List}}/{{.Summary.Highest}}">#{{.Summary.Highest}}</a>, and change as the
-    archive grows.
-  </p>
-
   <dl class="tiles">
     {{range .Tiles}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
   </dl>
@@ -37,30 +30,20 @@
   <p class="legend">
     <span><i class="swatch series-1"></i>pull requests</span>
     <span><i class="swatch series-2"></i>issues</span>
-    <span class="hint">A column leads to the threads of its month.</span>
   </p>
   {{template "columns" .Opened}}
 
   {{if .MergeTime.Columns}}
-  <h2 id="merge">Median time to merge, in {{.MergeUnit}}</h2>
-  <p>
-    Half of the merged pull requests opened in a year were merged within this time of being
-    opened.
-  </p>
+  <h2 id="merge"><span class="hint" title="Half of the merged pull requests opened in a year were merged within this time of being opened.">Median time to merge</span>, in {{.MergeUnit}}</h2>
   {{template "columns" .MergeTime}}
   {{end}}
 
   {{if .BotShare.Columns}}
-  <h2 id="bot">Pull requests opened by {{.Bot}}, in percent</h2>
-  <p>
-    <a href="{{userURL .Bot}}">{{.Bot}}</a> is the account that opens the automatic version
-    updates.
-  </p>
+  <h2 id="bot">Pull requests opened by <a href="{{userURL .Bot}}">{{.Bot}}</a>, in percent</h2>
   {{template "columns" .BotShare}}
   {{end}}
 
-  <h2 id="years">By year</h2>
-  <p>Each row counts the threads opened in that year.</p>
+  <h2 id="years"><span class="hint" title="Each row counts the threads opened in that year.">By year</span></h2>
   <div class="scroll">
     <table class="years">
       <thead>
@@ -76,7 +59,7 @@
       <tbody>
         {{range .Years}}
         <tr>
-          <th scope="row">{{.Year}}</th>
+          <th scope="row"><a href="{{.URL}}">{{.Year}}</a></th>
           <td>{{count .Pulls}}</td>
           <td>{{if .Pulls}}{{percent .MergedShare}}{{end}}</td>
           <td>{{if .Timed}}{{span .MergeMedian}}{{end}}</td>
@@ -88,8 +71,7 @@
     </table>
   </div>
 
-  <h2 id="months">By month</h2>
-  <p>The threads opened in each month. A number leads to those threads.</p>
+  <h2 id="months"><span class="hint" title="The threads opened in each month.">By month</span></h2>
   <div class="scroll">
     <table class="years months">
       <thead>
@@ -101,7 +83,7 @@
       <tbody>
         {{range .Years}}
         <tr>
-          <th scope="row">{{.Year}}</th>
+          <th scope="row"><a href="{{.URL}}">{{.Year}}</a></th>
           {{range .Months}}<td>{{if .Count}}<a href="{{.URL}}">{{count .Count}}</a>{{end}}</td>{{end}}
         </tr>
         {{end}}

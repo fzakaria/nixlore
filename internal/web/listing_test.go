@@ -13,10 +13,10 @@ const (
 )
 
 // TestListingFilters checks the filters a listing takes from its address:
-// a label and the month a thread was opened in. The pull request of the
-// fixtures carries the label and the issue does not, and both were opened
-// in December 2026. A filter in force is offered as a link that removes
-// the filter.
+// a label, and the month or the year a thread was opened in. The pull
+// request of the fixtures carries the label and the issue does not, and
+// both were opened in December 2026. A label in force is offered as a
+// link that removes the filter.
 func TestListingFilters(t *testing.T) {
 	handler, _ := newSite(t, inboxImported)
 
@@ -27,17 +27,64 @@ func TestListingFilters(t *testing.T) {
 	}
 	mustContain(t, labeled, `<a class="chip" href="/"`, "1 of 2 threads")
 
-	// A month keeps the threads opened in the month.
-	_, _, december := get(t, handler, "/?month=2026-12")
-	mustContain(t, december, pullRow, issueRow, "opened 2026-12")
-	_, _, november := get(t, handler, "/?month=2026-11")
-	if strings.Contains(november, pullRow) || strings.Contains(november, issueRow) {
-		t.Error("the month filter kept a thread of another month")
+	// A month keeps the threads opened in the month, and a year the
+	// threads opened in the year.
+	for address, kept := range map[string]bool{
+		"/?opened=2026-12": true,
+		"/?opened=2026-11": false,
+		"/?opened=2026":    true,
+		"/?opened=2025":    false,
+	} {
+		_, _, body := get(t, handler, address)
+		if strings.Contains(body, pullRow) != kept || strings.Contains(body, issueRow) != kept {
+			t.Errorf("%s: the threads of December 2026 kept = %v, want %v", address, !kept, kept)
+		}
 	}
 
-	// A month that is not a month is no filter.
-	_, _, nonsense := get(t, handler, "/?month=soon")
-	mustContain(t, nonsense, pullRow, issueRow)
+	// A period that is not a period is no filter.
+	_, _, nonsense := get(t, handler, "/?opened=soon")
+	mustContain(t, nonsense, pullRow, issueRow, "<summary>opened any time</summary>")
+}
+
+// TestListingPeriods checks the control that picks the period a thread
+// was opened in. Every listing shows the control, with a link for each
+// year and each month the archive holds a thread of, and the links keep
+// the other filters. With a period in force the control names the period
+// and offers the way back, and the rows give the day a thread was opened
+// in place of the day of its last update.
+func TestListingPeriods(t *testing.T) {
+	handler, _ := newSite(t, inboxImported)
+
+	// The plain listing offers the year and the month of the fixtures,
+	// and no month without a thread.
+	_, _, plain := get(t, handler, "/")
+	mustContain(t, plain,
+		"<summary>opened any time</summary>",
+		`<a href="/?opened=2026">2026</a>`,
+		`<a href="/?opened=2026-12">Dec</a>`,
+		"<span>Nov</span>",
+		"· updated <time>",
+	)
+
+	// The links of the control keep the other filters.
+	_, _, pulls := get(t, handler, "/?kind=pulls")
+	mustContain(t, pulls, `<a href="/?kind=pulls&amp;opened=2026-12">Dec</a>`)
+
+	// A month in force.
+	_, _, december := get(t, handler, "/?kind=pulls&opened=2026-12")
+	mustContain(t, december,
+		"<summary>opened Dec 2026</summary>",
+		`<a class="any" href="/?kind=pulls">any time</a>`,
+		`<a href="/?kind=pulls&amp;opened=2026-12" class="selected">Dec</a>`,
+		"· opened <time>",
+	)
+	if strings.Contains(december, `class="chip"`) {
+		t.Error("the period is also shown as a chip")
+	}
+
+	// A year in force.
+	_, _, year := get(t, handler, "/?opened=2026")
+	mustContain(t, year, "<summary>opened 2026</summary>", `<a href="/?opened=2026" class="selected">2026</a>`)
 }
 
 // TestListingOrder checks that a listing can be put in another order: the

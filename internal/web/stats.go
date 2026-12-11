@@ -59,6 +59,9 @@ type yearRow struct {
 	Pulls  int
 	Issues int
 
+	// URL is the listing of the threads opened in the year.
+	URL string
+
 	// Merged counts the pull requests of the year that were merged, and
 	// Bot the ones the update bot opened.
 	Merged int
@@ -99,10 +102,6 @@ type summary struct {
 	Pulls   int
 	Issues  int
 	Open    int
-
-	// Lowest and Highest are the ends of the range of thread numbers.
-	Lowest  int
-	Highest int
 
 	// Years holds a row per year in which a thread was opened, the
 	// earliest first, with no year left out in between.
@@ -183,15 +182,11 @@ func summarize(loaded *catalog.Catalog) *summary {
 	spans := map[int][]time.Duration{}
 
 	for entry := range loaded.All() {
-		// The totals and the range of numbers.
+		// The totals.
 		summed.Threads++
 		if entry.State == thread.StateOpen {
 			summed.Open++
 		}
-		if summed.Lowest == 0 || entry.Number < summed.Lowest {
-			summed.Lowest = entry.Number
-		}
-		summed.Highest = max(summed.Highest, entry.Number)
 
 		// The year and the month of the thread.
 		opened := entry.CreatedAt.UTC()
@@ -240,8 +235,9 @@ func summarize(loaded *catalog.Catalog) *summary {
 		}
 		row.Timed = len(spans[year])
 		row.MergeMedian = median(spans[year])
+		row.URL = listingQuery{Base: homePath, Opened: strconv.Itoa(year)}.url()
 		for month := range row.Months {
-			query := listingQuery{Base: homePath, Month: time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC).Format(monthLayout)}
+			query := listingQuery{Base: homePath, Opened: time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC).Format(monthLayout)}
 			row.Months[month].URL = query.url()
 		}
 		summed.Years = append(summed.Years, *row)
@@ -301,7 +297,7 @@ func (s *Server) stats(writer http.ResponseWriter, request *http.Request) {
 		{"open now", count(summed.Open)},
 	}
 	for month := time.January; month <= time.December; month++ {
-		data.MonthNames = append(data.MonthNames, month.String()[:3])
+		data.MonthNames = append(data.MonthNames, time.Date(0, month, 1, 0, 0, 0, 0, time.UTC).Format(monthNameLayout))
 	}
 	data.Years = slices.Clone(summed.Years)
 	slices.Reverse(data.Years)

@@ -123,11 +123,18 @@ func TestStatsPage(t *testing.T) {
 		`<a class="brand" href="/">`,
 		"<svg",
 		"<title>December 2026: 1 pull request, 1 issue</title>",
-		`href="/?month=2026-12"`,
-		`<th scope="row">2026</th>`,
+		`href="/?opened=2026-12"`,
+		`<th scope="row"><a href="/?opened=2026">2026</a></th>`,
+		`<span class="hint" title="The threads opened in each month.">By month</span>`,
 		"20 min",
 		`<a href="/stats">statistics</a>`,
 	)
+
+	// The page explains itself in its headings and their tooltips, and
+	// has no paragraph of introduction.
+	if strings.Contains(body, `class="lead"`) || strings.Contains(body, "leads to") {
+		t.Error("the page still carries its explanatory paragraphs")
+	}
 
 	// Both fixtures are of 2026, so the tables have that one year.
 	if rows := strings.Count(body, `<th scope="row">`); rows != 2 {

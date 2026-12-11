@@ -49,7 +49,7 @@
   <a class="title" href="{{.Path}}">{{.Title}}</a>
   <span class="number">#{{.Number}}</span>
   <div class="meta">
-    {{.Kind}} by <a href="{{userURL .Author}}">{{.Author}}</a> · updated <time>{{date .UpdatedAt}}</time>{{if .Replies}} · {{.Replies}} {{if eq .Replies 1}}reply{{else}}replies{{end}}{{end}}
+    {{.Kind}} by <a href="{{userURL .Author}}">{{.Author}}</a> · {{.Stamp}} <time>{{date .At}}</time>{{if .Replies}} · {{.Replies}} {{if eq .Replies 1}}reply{{else}}replies{{end}}{{end}}
     {{range .Labels}}<a class="label" href="{{.URL}}">{{.Label}}</a>{{end}}
   </div>
 </div>
@@ -59,6 +59,18 @@
   <span class="group">{{range .Kinds}}<a href="{{.URL}}"{{if .Selected}} class="selected"{{end}}>{{.Label}}</a>{{end}}</span>
   <span class="group">{{range .States}}<a href="{{.URL}}"{{if .Selected}} class="selected"{{end}}>{{.Label}}</a>{{end}}</span>
   <span class="group">{{range .Sorts}}<a href="{{.URL}}"{{if .Selected}} class="selected"{{end}}>{{.Label}}</a>{{end}}</span>
+  <details class="when{{if .Opened.Selected}} selected{{end}}">
+    <summary>{{.Opened.Label}}</summary>
+    <div class="periods">
+      <a class="any" href="{{.Opened.Any.URL}}">{{.Opened.Any.Label}}</a>
+      {{range .Opened.Years}}
+      <div class="year">
+        <a href="{{.Year.URL}}"{{if .Year.Selected}} class="selected"{{end}}>{{.Year.Label}}</a>
+        <span class="months">{{range .Months}}{{if .URL}}<a href="{{.URL}}"{{if .Selected}} class="selected"{{end}}>{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}{{end}}</span>
+      </div>
+      {{end}}
+    </div>
+  </details>
   <span class="count">{{.Matched}} of {{.Total}} threads</span>
 </nav>
 {{if .Active}}
