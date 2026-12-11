@@ -8,6 +8,7 @@ package catalog
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,9 +53,18 @@ type Entry struct {
 	// written before the catalog recorded it.
 	ClosedAt time.Time `json:"closedAt,omitzero"`
 
-	// Replies counts the comments, the reviews and the comments on the
-	// diff.
+	// Replies counts what somebody wrote in answer: the comments, the
+	// comments on the diff, and the reviews that say something
+	// themselves. See spoken.
 	Replies int `json:"replies"`
+}
+
+// spoken reports whether a review says something itself, with words or
+// with a verdict. GitHub wraps every answer in a diff's conversation in a
+// review of its own, without words and in the state "commented". Such a
+// wrapper is not a reply: the comment inside the wrapper is.
+func spoken(review thread.Review) bool {
+	return strings.TrimSpace(review.Body) != "" || review.State != thread.ReviewCommented
 }
 
 // FromThread sums a thread up as a catalog entry.
@@ -68,13 +78,16 @@ func FromThread(t *thread.Thread) Entry {
 		Draft:     t.Draft,
 		CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt,
-		Replies:   len(t.Comments) + len(t.Reviews),
+		Replies:   len(t.Comments),
 	}
 	for _, label := range t.Labels {
 		summed.Labels = append(summed.Labels, label.Name)
 	}
 	for _, review := range t.Reviews {
 		summed.Replies += len(review.Comments)
+		if spoken(review) {
+			summed.Replies++
+		}
 	}
 
 	// A thread that is open again was not closed for good, so only a
@@ -111,13 +124,14 @@ func Append(path string, entry Entry) error {
 }
 
 // Refresh brings the entries of a catalog file up to what the catalog
-// records today, and returns how many entries it wrote. A catalog written
-// before entries had ClosedAt lacks the instant for every closed thread.
+// records today, and returns how many entries it wrote. An entry goes
+// stale when the catalog learns to record something new, as it did with
+// ClosedAt, or to count differently, as it did with Replies.
 //
-// Refresh reads each such thread again, with the function given, and
-// appends a new line when the thread has the instant. The fetcher may
-// append to the file meanwhile: Load keeps the line of the later update.
-// A thread that cannot be read is left as it is.
+// Refresh reads every thread again, with the function given, and appends
+// a new line when the thread no longer sums up to its entry. The fetcher
+// may append to the file meanwhile: Load keeps the line of the later
+// update. A thread that cannot be read is left as it is.
 func Refresh(path string, read func(number int) (*thread.Thread, error)) (int, error) {
 	held, err := Load(path)
 	if err != nil {
@@ -125,16 +139,22 @@ func Refresh(path string, read func(number int) (*thread.Thread, error)) (int, e
 	}
 	refreshed := 0
 	for entry := range held.All() {
-		// An open thread has no instant to record.
-		if entry.State == thread.StateOpen || !entry.ClosedAt.IsZero() {
-			continue
-		}
 		stored, err := read(entry.Number)
 		if err != nil {
 			continue
 		}
+
+		// Two entries are the same when they are written the same.
 		fresh := FromThread(stored)
-		if fresh.ClosedAt.IsZero() {
+		before, err := json.Marshal(entry)
+		if err != nil {
+			return refreshed, err
+		}
+		after, err := json.Marshal(fresh)
+		if err != nil {
+			return refreshed, err
+		}
+		if bytes.Equal(before, after) {
 			continue
 		}
 		if err := Append(path, fresh); err != nil {

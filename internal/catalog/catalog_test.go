@@ -311,3 +311,63 @@ func TestRefresh(t *testing.T) {
 		t.Errorf("a second refresh wrote %d entries, %v", again, err)
 	}
 }
+
+// TestFromThreadReplies checks what counts as a reply: a comment, a
+// comment on the diff, and a review that says something itself, with
+// words or with a verdict. GitHub wraps every answer in a diff's
+// conversation in a review of its own, without words and with the state
+// "commented", and such a wrapper is not a reply. The thread has one
+// comment and four reviews, of which two are wrappers.
+func TestFromThreadReplies(t *testing.T) {
+	inline := []thread.ReviewComment{{ID: 1}}
+	summed := FromThread(&thread.Thread{
+		Number:   7,
+		Kind:     thread.KindPullRequest,
+		Comments: []thread.Comment{{ID: 1}},
+		Reviews: []thread.Review{
+			{State: thread.ReviewCommented, Comments: inline},
+			{State: thread.ReviewCommented, Body: " \n", Comments: inline},
+			{State: thread.ReviewCommented, Body: "Two things below.", Comments: inline},
+			{State: thread.ReviewApproved},
+		},
+	})
+
+	// One comment, three comments on the diff, and the two reviews that
+	// say something.
+	const want = 6
+	if summed.Replies != want {
+		t.Errorf("replies = %d, want %d", summed.Replies, want)
+	}
+}
+
+// TestRefreshRecounts checks that a refresh rewrites an entry that no
+// longer says what its thread sums up to, whatever the difference, and
+// leaves an entry that does. The catalog holds an open thread with a
+// reply count from an older way of counting, and one that is current.
+func TestRefreshRecounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.jsonl")
+	stored := map[int]*thread.Thread{
+		1: {Number: 1, Kind: thread.KindIssue, State: thread.StateOpen, Comments: []thread.Comment{{ID: 1}}},
+		2: {Number: 2, Kind: thread.KindIssue, State: thread.StateOpen},
+	}
+	stale := FromThread(stored[1])
+	stale.Replies = 9
+	for _, appended := range []Entry{stale, FromThread(stored[2])} {
+		if err := Append(path, appended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(number int) (*thread.Thread, error) { return stored[number], nil }
+
+	refreshed, err := Refresh(path, read)
+	if err != nil || refreshed != 1 {
+		t.Fatalf("refreshed %d entries, %v; want 1", refreshed, err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := loaded.Get(1); got.Replies != 1 {
+		t.Errorf("replies = %d after the refresh, want 1", got.Replies)
+	}
+}
