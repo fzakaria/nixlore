@@ -64,6 +64,29 @@ $ public-inbox-clone https://nixlore.dev/nixpkgs/
 
 Stock public-inbox pages stay reachable under `/lore/`.
 
+### The archive on GitHub
+
+public-inbox cuts the archive into parts of about a gigabyte, and each part
+is a git repository. Every part is mirrored to a repository at GitHub, and a
+clone from nixlore.dev is redirected there:
+
+| Part | Repository                   |
+| ---- | ---------------------------- |
+| 0    | [fzakaria/nixlore-nixpkgs-0] |
+| 1    | [fzakaria/nixlore-nixpkgs-1] |
+
+`nixlore-nixpkgs-2` to `nixlore-nixpkgs-9` exist already and stay empty until
+the archive reaches them. The parts are numbered in the order the mail was
+imported, which is not the order of the threads: the import began with the
+newest threads and went back from there. In a part, every commit is one
+message, stored as a file named `m`, so plain git reads the archive:
+
+```console
+$ git clone --mirror https://github.com/fzakaria/nixlore-nixpkgs-0
+$ git -C nixlore-nixpkgs-0.git log --oneline
+$ git -C nixlore-nixpkgs-0.git show HEAD:m
+```
+
 ## Replying
 
 The archive takes no mail, but a reply can still leave your mail client as
@@ -178,6 +201,8 @@ Not affiliated with NixOS or GitHub.
 [public-inbox]: https://public-inbox.org/README.html
 [lore.kernel.org]: https://lore.kernel.org
 [Maintainer Mode]: https://maintainermode.org
+[fzakaria/nixlore-nixpkgs-0]: https://github.com/fzakaria/nixlore-nixpkgs-0
+[fzakaria/nixlore-nixpkgs-1]: https://github.com/fzakaria/nixlore-nixpkgs-1
 [voidlinux-github]: https://inbox.vuxu.org/voidlinux-github/
 [gh-mailinglist-notifications]: https://github.com/leahneukirchen/gh-mailinglist-notifications
 [hubmail]: https://github.com/psvenk/hubmail
