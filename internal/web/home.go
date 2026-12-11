@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +57,14 @@ const (
 	kindPulls  = "pulls"
 	kindIssues = "issues"
 )
+
+// accountSign starts a login typed into the search box, as GitHub writes
+// a mention.
+const accountSign = "@"
+
+// loginPattern matches a whole GitHub login: letters, digits and hyphens,
+// and the "[bot]" that ends the login of an app.
+var loginPattern = regexp.MustCompile(`^[A-Za-z0-9-]+(\[bot\])?$`)
 
 // The values of stateParameter, and the state each stands for.
 var stateFilters = map[string]thread.State{
@@ -265,9 +274,9 @@ func (s *Server) rowOf(entry catalog.Entry) row {
 }
 
 // listRoot serves the address of the list itself. public-inbox answers
-// searches there, so the request is one of four things: a thread number
-// typed into the search box, a search for a person to read, a search for
-// a program to read, or a visit to the list.
+// searches there, so the request is one of five things: a thread number
+// or a login typed into the search box, a search for a person to read, a
+// search for a program to read, or a visit to the list.
 func (s *Server) listRoot(writer http.ResponseWriter, request *http.Request) {
 	parameters := request.URL.Query()
 	query := strings.TrimSpace(parameters.Get(queryParameter))
@@ -285,6 +294,12 @@ func (s *Server) listRoot(writer http.ResponseWriter, request *http.Request) {
 	// A bare number, with or without "#", is a thread.
 	if number, err := strconv.Atoi(strings.TrimPrefix(query, "#")); err == nil && number > 0 {
 		http.Redirect(writer, request, s.threadPath(number), http.StatusFound)
+		return
+	}
+
+	// An at sign and a login is the page of an account.
+	if name, found := strings.CutPrefix(query, accountSign); found && loginPattern.MatchString(name) {
+		http.Redirect(writer, request, personURL(name), http.StatusFound)
 		return
 	}
 	s.search(writer, request, query)

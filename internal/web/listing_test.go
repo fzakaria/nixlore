@@ -154,3 +154,35 @@ func TestPersonUnknown(t *testing.T) {
 	}
 	mustContain(t, body, "opened no thread", `href="/nixpkgs/?q=login%3Anobody"`)
 }
+
+// TestAccountLookup checks the ways to an account's page that need no
+// thread of the account on screen. An at sign and a login typed into the
+// search box lead to the page, a search that names a login offers the
+// page above its results, and the search box says that it takes a login.
+func TestAccountLookup(t *testing.T) {
+	handler, _ := newSite(t, inboxImported)
+
+	// The search box takes "@login".
+	for _, query := range []string{"%40alice", "+%40alice+"} {
+		status, location, _ := get(t, handler, "/nixpkgs/?q="+query)
+		if status != http.StatusFound || location != "/u/alice" {
+			t.Errorf("q=%s: status %d, location %q", query, status, location)
+		}
+	}
+
+	// An at sign in the middle of a search is part of the search.
+	if status, _, _ := get(t, handler, "/nixpkgs/?q=f%3Aalice%40example.org"); status != http.StatusOK {
+		t.Errorf("a search with an address in it: status %d", status)
+	}
+
+	// A search by login offers the account's page.
+	_, _, results := get(t, handler, "/nixpkgs/?q=login%3Aalice+dfn%3Apkgs")
+	mustContain(t, results, `<a href="/u/alice">The page of alice</a>`)
+	_, _, other := get(t, handler, "/nixpkgs/?q=dfn%3Apkgs%2Fhello")
+	if strings.Contains(other, "The page of") {
+		t.Error("a search without a login offers an account's page")
+	}
+
+	// The search box says what it takes.
+	mustContain(t, results, `placeholder="search, #number or @account"`)
+}

@@ -16,7 +16,7 @@
         <span class="synced" title="{{.SyncedAt}}">synced {{.SyncedAge}}</span>{{end}}
       </span>
       <form class="search" action="/{{.List}}/" method="get">
-        <input type="search" name="q" value="{{.Query}}" placeholder="search, or a thread number" aria-label="Search" />
+        <input type="search" name="q" value="{{.Query}}" placeholder="search, #number or @account" aria-label="Search" />
         <button type="submit">search</button>
       </form>
     </header>

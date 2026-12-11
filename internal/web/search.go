@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -60,6 +61,9 @@ type hitGroup struct {
 	Hits  []hit
 }
 
+// loginTerm finds the login a search asks for with the login: prefix.
+var loginTerm = regexp.MustCompile(`(?:^|\s)login:([A-Za-z0-9-]+(?:\[bot\])?)`)
+
 // searchPage is the data of the page of search results.
 type searchPage struct {
 	site
@@ -75,6 +79,11 @@ type searchPage struct {
 	// command that follows the search with lei.
 	FeedURL string
 	Origin  string
+
+	// Account is the login the search names with the login: prefix, if
+	// any, and AccountURL the page of that account.
+	Account    string
+	AccountURL string
 }
 
 // search serves the results of a search. public-inbox does the searching.
@@ -86,6 +95,9 @@ func (s *Server) search(writer http.ResponseWriter, request *http.Request, query
 		site:    s.site(query),
 		LoreURL: lorePrefix + "/" + s.List.Name + "/?" + values.Encode(),
 		Origin:  origin(request),
+	}
+	if named := loginTerm.FindStringSubmatch(query); named != nil {
+		data.Account, data.AccountURL = named[1], personURL(named[1])
 	}
 	values.Set(formatParameter, atomFormat)
 	data.FeedURL = "/" + s.List.Name + "/?" + values.Encode()

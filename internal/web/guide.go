@@ -103,6 +103,7 @@ var fieldGroups = []fieldGroup{
 		Title:  "People",
 		Lead:   "Every message carries the GitHub account that wrote the message.",
 		Fields: []field{
+			{Prefix: "@", Meaning: "Not a search: an at sign and an account name in the search box open the account's page, which lists the threads the account opened.", Example: "@r-ryantm"},
 			{Prefix: "login:", Meaning: "A GitHub account, exactly: the author of an issue, pull request, comment, review or commit.", Example: "login:r-ryantm"},
 			{Prefix: "f:", Meaning: "The From line. On a patch the From line is the commit's author, so f: also finds a name that is not an account name.", Example: "f:kirillrdy"},
 		},

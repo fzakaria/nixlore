@@ -9,6 +9,9 @@
   {{else}}
   <p class="empty">No messages match <code>{{.Query}}</code>.</p>
   {{end}}
+  {{if .Account}}
+  <p><a href="{{.AccountURL}}">The page of {{.Account}}</a> lists the threads the account opened.</p>
+  {{end}}
   <p class="fine">
     This page shows the first page of results. <a href="{{.LoreURL}}">The same search in the lore view</a>
     has the orderings, the paging and the mbox downloads.
