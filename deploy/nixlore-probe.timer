@@ -1,0 +1,12 @@
+# Runs nixlore-probe.service every two minutes. A probe costs one request
+# to public-inbox on the loopback address.
+[Unit]
+Description=nixlore, probe public-inbox every two minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

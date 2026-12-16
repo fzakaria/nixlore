@@ -40,12 +40,15 @@ ENV_END
 # Create the inbox, or point an existing one at the new bundle's files.
 runuser -u nixlore -- "$BUNDLE/bin/nixlore-inbox" setup "$STATE" "$PUBLIC_URL"
 
-for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer nixlore-watch.service nixlore-watch.timer; do
+for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer nixlore-watch.service nixlore-watch.timer nixlore-probe.service nixlore-probe.timer nixlore-revive.service; do
   install -m 644 "$BUNDLE/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
 systemctl enable nixlore-httpd.service nixlore-web.service
 systemctl restart nixlore-httpd.service nixlore-web.service
+
+# The probe restarts public-inbox when public-inbox stops answering.
+systemctl enable --now nixlore-probe.timer
 
 # The sync and the mirroring need a GitHub token, which is not part of
 # the bundle. Without the token file both timers stay off, the archive

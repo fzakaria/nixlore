@@ -1,0 +1,10 @@
+# systemd unit that restarts public-inbox, started by a failed
+# nixlore-probe.service. The probe runs as the nixlore user, which may not
+# restart a service, so the restart is a unit of its own and runs as root.
+[Unit]
+Description=nixlore, restart public-inbox after a failed probe
+
+[Service]
+Type=oneshot
+# try-restart leaves public-inbox off when the owner has stopped it.
+ExecStart=systemctl try-restart nixlore-httpd.service

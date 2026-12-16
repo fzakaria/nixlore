@@ -107,5 +107,18 @@ pkgs.runCommand "nixlore-archive-check"
     fi
     echo "ok: the watcher finds nothing wrong"
 
+    # The probe passes while public-inbox answers, and fails on an
+    # address where no server listens. The failure is what makes systemd
+    # restart public-inbox on the machine.
+    if ! nixlore-inbox probe "$state" 127.0.0.1:8081; then
+      echo "FAIL: the probe fails on a public-inbox that answers" >&2
+      exit 1
+    fi
+    if nixlore-inbox probe "$state" 127.0.0.1:8082; then
+      echo "FAIL: the probe passes without a public-inbox" >&2
+      exit 1
+    fi
+    echo "ok: the probe tells whether public-inbox answers"
+
     touch $out
   ''

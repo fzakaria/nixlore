@@ -8,6 +8,9 @@
 #   nixlore-inbox mirror <state dir>                push the parts to GitHub
 #   nixlore-inbox watch  <state dir> <listen>       mail the owner if the
 #                                                   archive has stopped
+#   nixlore-inbox probe  <state dir> <public-inbox address>
+#                                                   fail if public-inbox does
+#                                                   not answer
 #   nixlore-inbox serve  <state dir> <listen>       run public-inbox-httpd
 #   nixlore-inbox web    <state dir> <listen> <public-inbox address>
 #                                                   run the site in front
@@ -55,6 +58,12 @@ let
   # Points of GitHub's hourly budget of 5,000 a backfill leaves unspent.
   # The sync, which uses the same token, spends a few hundred an hour.
   backfillReserve = 1000;
+
+  # A probe of public-inbox fails after this many attempts. A long search
+  # holds up public-inbox's one worker, so each attempt waits a while.
+  probeAttempts = 3;
+  probeTimeoutSeconds = 30;
+  probePauseSeconds = 10;
 in
 pkgs.writeShellApplication {
   name = "nixlore-inbox";
@@ -64,6 +73,7 @@ pkgs.writeShellApplication {
     pkgs.public-inbox
     pkgs.gitMinimal
     pkgs.coreutils
+    pkgs.curl
     pkgs.util-linux
   ];
   text = ''
@@ -74,6 +84,7 @@ pkgs.writeShellApplication {
       echo "       nixlore-inbox backfill <state dir> <newest number> <oldest number>" >&2
       echo "       nixlore-inbox mirror <state dir>" >&2
       echo "       nixlore-inbox watch <state dir> <listen address of the site>" >&2
+      echo "       nixlore-inbox probe <state dir> <public-inbox address>" >&2
       echo "       nixlore-inbox serve <state dir> <listen address>" >&2
       echo "       nixlore-inbox web <state dir> <listen address> <public-inbox address>" >&2
       exit 2
@@ -268,6 +279,31 @@ pkgs.writeShellApplication {
           -state "$state/watch.json" -name ${domain} -to "$NIXLORE_ALERT_TO" \
           -probe "http://127.0.0.1:$port/" \
           -probe "http://127.0.0.1:$port/${inbox}/new.atom"
+        ;;
+
+      probe)
+        if [ "$#" -ne 3 ]; then
+          usage
+        fi
+
+        # public-inbox is asked directly, on a new connection for every
+        # attempt. The site keeps connections to public-inbox open, and
+        # an open connection can still answer after public-inbox has
+        # begun to drop every new one. The feed needs git as well as the
+        # index, so an answer shows that both work.
+        for attempt in $(seq 1 ${toString probeAttempts}); do
+          if curl --silent --show-error --fail --output /dev/null \
+            --max-time ${toString probeTimeoutSeconds} "http://$3/${inbox}/new.atom"; then
+            exit 0
+          fi
+          echo "nixlore-inbox: attempt $attempt of ${toString probeAttempts}: public-inbox does not answer" >&2
+
+          # No attempt follows the last one, so no pause does either.
+          if [ "$attempt" -lt ${toString probeAttempts} ]; then
+            sleep ${toString probePauseSeconds}
+          fi
+        done
+        exit 1
         ;;
 
       serve)
