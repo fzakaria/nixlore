@@ -183,27 +183,40 @@ func TestCheckProbe(t *testing.T) {
 	}
 }
 
-// TestDecide checks when a mail goes out, from what was last reported and
-// what is wrong now: a new set of problems is reported at once, the same
-// set again only after RemindEvery, the end of all problems once, and
-// nothing while all is well.
+// TestDecide checks when a mail goes out, from what the owner was last
+// told and what is wrong now: a problem the owner was not told of is
+// reported at once, the same problems again only after RemindEvery, a
+// problem that comes back before the owner was told that all is well is
+// not reported again, and the end of all problems is reported once, after
+// all has been well for CalmFor.
 func TestDecide(t *testing.T) {
 	sync := Problem{Key: keySync, Text: "the sync is behind"}
 	mirror := Problem{Key: keyMirror, Text: "the mirror is behind"}
 	earlier := now.Add(-time.Hour)
+	recently := now.Add(-CalmFor / 2)
+	longAgo := now.Add(-CalmFor)
+	both := []string{keyMirror, keySync}
 	cases := []struct {
 		name     string
 		previous State
 		problems []Problem
 		wanted   Notice
+
+		// told are the problems the owner counts as told of after the
+		// run, and troubled says whether the run saw a problem.
+		told     []string
+		troubled bool
 	}{
-		{"all well", State{}, nil, NoNotice},
-		{"first problem", State{}, []Problem{sync}, Alarm},
-		{"same problem", State{Problems: []string{keySync}, Reported: earlier}, []Problem{sync}, NoNotice},
-		{"one more", State{Problems: []string{keySync}, Reported: earlier}, []Problem{sync, mirror}, Alarm},
-		{"one fewer", State{Problems: []string{keyMirror, keySync}, Reported: earlier}, []Problem{sync}, Alarm},
-		{"still wrong a day on", State{Problems: []string{keySync}, Reported: now.Add(-RemindEvery)}, []Problem{sync}, Reminder},
-		{"over", State{Problems: []string{keySync}, Reported: earlier}, nil, Recovered},
+		{"all well", State{}, nil, NoNotice, nil, false},
+		{"first problem", State{}, []Problem{sync}, Alarm, []string{keySync}, true},
+		{"same problem", State{Problems: []string{keySync}, Reported: earlier, Troubled: earlier}, []Problem{sync}, NoNotice, []string{keySync}, true},
+		{"one more", State{Problems: []string{keySync}, Reported: earlier, Troubled: earlier}, []Problem{sync, mirror}, Alarm, both, true},
+		{"one fewer", State{Problems: both, Reported: earlier, Troubled: earlier}, []Problem{sync}, NoNotice, both, true},
+		{"still wrong a day on", State{Problems: []string{keySync}, Reported: now.Add(-RemindEvery), Troubled: earlier}, []Problem{sync}, Reminder, []string{keySync}, true},
+		{"over a moment ago", State{Problems: []string{keySync}, Reported: earlier, Troubled: recently}, nil, NoNotice, []string{keySync}, false},
+		{"back before the calm", State{Problems: []string{keySync}, Reported: earlier, Troubled: recently}, []Problem{sync}, NoNotice, []string{keySync}, true},
+		{"over for long enough", State{Problems: []string{keySync}, Reported: earlier, Troubled: longAgo}, nil, Recovered, nil, false},
+		{"over, from a state without the instant", State{Problems: []string{keySync}, Reported: earlier}, nil, Recovered, nil, false},
 	}
 	for _, test := range cases {
 		notice, next := Decide(test.previous, test.problems, now)
@@ -219,8 +232,18 @@ func TestDecide(t *testing.T) {
 		if !next.Reported.Equal(wantedReport) {
 			t.Errorf("%s: reported = %v, want %v", test.name, next.Reported, wantedReport)
 		}
-		if strings.Join(next.Problems, ",") != strings.Join(keys(test.problems), ",") {
-			t.Errorf("%s: remembered %v, want %v", test.name, next.Problems, keys(test.problems))
+		if strings.Join(next.Problems, ",") != strings.Join(test.told, ",") {
+			t.Errorf("%s: remembered %v, want %v", test.name, next.Problems, test.told)
+		}
+
+		// A run that saw a problem moves the instant of the last
+		// trouble, a run that saw none keeps it.
+		wantedTrouble := test.previous.Troubled
+		if test.troubled {
+			wantedTrouble = now
+		}
+		if !next.Troubled.Equal(wantedTrouble) {
+			t.Errorf("%s: troubled = %v, want %v", test.name, next.Troubled, wantedTrouble)
 		}
 	}
 }
@@ -228,17 +251,19 @@ func TestDecide(t *testing.T) {
 // TestRun checks a watcher over several runs against the stand-in for the
 // gateway: a spool that falls behind is mailed about once, with the
 // recipient and the problem in the mail, a run that finds the same says
-// nothing, and the run after the sync caught up mails that all is well.
+// nothing, a run right after the sync caught up says nothing either, and
+// a run CalmFor later mails that all is well.
 func TestRun(t *testing.T) {
 	fake := newGateway(t)
 	store := syncedSpool(t, now.Add(-2*time.Hour))
+	clock := now
 	watcher := Watcher{
 		Spool:   store,
 		State:   filepath.Join(t.TempDir(), "watch.json"),
 		Gateway: fake.server.URL,
 		To:      "owner@example.com",
 		Name:    "nixlore.example",
-		Now:     func() time.Time { return now },
+		Now:     func() time.Time { return clock },
 	}
 
 	for range 2 {
@@ -254,7 +279,20 @@ func TestRun(t *testing.T) {
 		t.Errorf("alarm = %+v", alarm)
 	}
 
-	if err := store.SetWatermark(now); err != nil {
+	// The sync catches up, and the watcher waits before it says so.
+	if err := store.SetWatermark(clock); err != nil {
+		t.Fatal(err)
+	}
+	if err := watcher.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.mails) != 1 {
+		t.Fatalf("mails = %+v, want none right after the sync caught up", fake.mails[1:])
+	}
+
+	// All has been well for CalmFor.
+	clock = clock.Add(CalmFor)
+	if err := store.SetWatermark(clock); err != nil {
 		t.Fatal(err)
 	}
 	if err := watcher.Run(context.Background()); err != nil {
@@ -262,6 +300,63 @@ func TestRun(t *testing.T) {
 	}
 	if len(fake.mails) != 2 || !strings.Contains(fake.mails[1].Subject, "all is well") {
 		t.Errorf("mails = %+v, want a second one that all is well", fake.mails)
+	}
+}
+
+// TestRunFlapping checks a watcher of a site that goes away and comes
+// back every few minutes, as a site under too much load does. The site of
+// the test answers every other run over two hours, and the owner gets one
+// mail for all of that, then one more after the site has answered for
+// CalmFor.
+func TestRunFlapping(t *testing.T) {
+	const (
+		// between is the time from one run to the next.
+		between = 5 * time.Minute
+
+		// flappingRuns is how many runs the site goes up and down for.
+		flappingRuns = 24
+	)
+	fake := newGateway(t)
+	var down atomic.Bool
+	site := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if down.Load() {
+			writer.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	t.Cleanup(site.Close)
+	clock := now
+	watcher := Watcher{
+		Spool:   syncedSpool(t, time.Time{}),
+		Probes:  []string{site.URL},
+		State:   filepath.Join(t.TempDir(), "watch.json"),
+		Gateway: fake.server.URL,
+		To:      "owner@example.com",
+		Now:     func() time.Time { return clock },
+		Pause:   func(time.Duration) {},
+	}
+
+	// The site is away at every other run.
+	for run := range flappingRuns {
+		down.Store(run%2 == 0)
+		if err := watcher.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(between)
+	}
+	if len(fake.mails) != 1 {
+		t.Fatalf("%d mails while the site went up and down, want 1", len(fake.mails))
+	}
+
+	// The site stays up, and the mail that all is well comes once.
+	down.Store(false)
+	for range int(CalmFor/between) + 2 {
+		if err := watcher.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(between)
+	}
+	if len(fake.mails) != 2 || !strings.Contains(fake.mails[1].Subject, "all is well") {
+		t.Errorf("mails = %+v, want one alarm and one mail that all is well", fake.mails)
 	}
 }
 

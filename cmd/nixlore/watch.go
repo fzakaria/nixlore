@@ -47,11 +47,11 @@ func runWatch(args []string) error {
 
 Looks at the archive once: whether the sync is under %s behind, whether
 the last push to the mirror is under %s old, and whether every -probe
-answers. Mails -to when what is wrong has changed since the last mail,
-again every %s while the same is wrong, and when all is well again.
+answers. Mails -to about a problem the owner was not told of yet, again
+every %s while the same is wrong, and when all has been well for %s.
 Meant to run from a timer.
 
-`, watch.SyncPatience, watch.MirrorPatience, watch.RemindEvery)
+`, watch.SyncPatience, watch.MirrorPatience, watch.RemindEvery, watch.CalmFor)
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

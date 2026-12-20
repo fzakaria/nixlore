@@ -3,9 +3,11 @@
 // falls behind, when the pushes to the mirror stop, and when the site
 // does not answer.
 //
-// A watcher runs from a timer, looks once, and mails only when what is
-// wrong has changed since the last mail, so a problem that lasts a night
-// is one mail and not a hundred.
+// A watcher runs from a timer, looks once, and mails only about a
+// problem the owner was not told of yet, so a problem that lasts a night
+// is one mail and not a hundred. A problem that goes away and comes back
+// is one mail as well: the owner is told that all is well only after all
+// has been well for CalmFor.
 package watch
 
 import (
@@ -40,6 +42,11 @@ const (
 	// RemindEvery is how long after a mail the same problems are mailed
 	// again, while they last.
 	RemindEvery = 24 * time.Hour
+
+	// CalmFor is how long all must have been well before the owner is
+	// told so. A site under too much load goes away and comes back
+	// every few minutes, and is one problem, not a problem per absence.
+	CalmFor = time.Hour
 
 	// ProbeAttempts is how often an address is asked before it counts
 	// as not answering. A site that restarts is away for a moment.
@@ -100,23 +107,29 @@ const (
 	// NoNotice is no mail: all is well, or nothing changed.
 	NoNotice Notice = iota
 
-	// Alarm reports problems that differ from the ones last reported.
+	// Alarm reports problems of which the owner was not told at least
+	// one.
 	Alarm
 
 	// Reminder reports the same problems again after RemindEvery.
 	Reminder
 
-	// Recovered reports that the problems last reported are over.
+	// Recovered reports that the problems the owner was told of have
+	// been over for CalmFor.
 	Recovered
 )
 
 // State is what a watcher remembers between runs.
 type State struct {
-	// Problems are the keys of the problems of the last run.
+	// Problems are the keys of the problems the owner was told of and
+	// not yet told are over, in order.
 	Problems []string `json:"problems"`
 
 	// Reported is when the last mail was sent.
 	Reported time.Time `json:"reported"`
+
+	// Troubled is when a run last found a problem.
+	Troubled time.Time `json:"troubled"`
 }
 
 // mail is what the gateway is asked to send.
@@ -334,21 +347,40 @@ func probe(ctx context.Context, address string) string {
 // Decide says which mail, if any, the problems of a run call for, given
 // what the last run remembered, and returns what this run remembers.
 func Decide(previous State, problems []Problem, now time.Time) (Notice, State) {
-	next := State{Reported: previous.Reported}
-	for _, problem := range problems {
-		next.Problems = append(next.Problems, problem.Key)
-	}
+	next := State{Problems: previous.Problems, Reported: previous.Reported, Troubled: previous.Troubled}
 
-	// The same problems are the same keys, in any order.
-	before := slices.Sorted(slices.Values(previous.Problems))
-	after := slices.Sorted(slices.Values(next.Problems))
+	// A run without a problem ends the trouble the owner was told of,
+	// once no run has found a problem for CalmFor. A state written
+	// before Troubled existed holds the zero instant, which is long ago.
+	if len(problems) == 0 {
+		if len(previous.Problems) == 0 || now.Sub(previous.Troubled) < CalmFor {
+			return NoNotice, next
+		}
+		next.Problems = nil
+		next.Reported = now
+		return Recovered, next
+	}
+	next.Troubled = now
+
+	// The owner is told of every problem of this run, together with the
+	// problems told of before, which may come back.
+	told := slices.Clone(previous.Problems)
+	unheard := false
+	for _, problem := range problems {
+		if slices.Contains(told, problem.Key) {
+			continue
+		}
+		told = append(told, problem.Key)
+		unheard = true
+	}
+	slices.Sort(told)
+	next.Problems = told
+
+	// A problem the owner has not heard of is mailed at once, and the
+	// same problems again after RemindEvery.
 	notice := NoNotice
 	switch {
-	case len(after) == 0 && len(before) > 0:
-		notice = Recovered
-	case len(after) == 0:
-		notice = NoNotice
-	case !slices.Equal(before, after):
+	case unheard:
 		notice = Alarm
 	case now.Sub(previous.Reported) >= RemindEvery:
 		notice = Reminder
@@ -377,14 +409,14 @@ func (w Watcher) compose(notice Notice, problems []Problem) mail {
 	message.Subject = w.Name + ": " + what
 
 	if notice == Recovered {
-		message.Body = "The problems of the last mail are over: the sync and the mirror keep up, and the site answers.\n"
+		message.Body = "The problems of the last mails have been over for " + span(CalmFor) + ": the sync and the mirror keep up, and the site answers.\n"
 		return message
 	}
 	var texts []string
 	for _, problem := range problems {
 		texts = append(texts, problem.Text)
 	}
-	message.Body = strings.Join(texts, "\n\n") + "\n\nThe next mail comes when this changes, or in " + span(RemindEvery) + " if nothing does.\n"
+	message.Body = strings.Join(texts, "\n\n") + "\n\nThe next mail comes when something else goes wrong, when all has been well for " + span(CalmFor) + ", or in " + span(RemindEvery) + " if nothing changes.\n"
 	return message
 }
 
