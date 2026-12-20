@@ -155,6 +155,11 @@ repository at GitHub, for which the token needs "Contents: read and write"
 on those repositories. Older threads come from `nixlore-backfill.service`,
 which walks a range of numbers given in `/etc/nixlore/backfill.env`.
 
+On the server [Anubis] stands in front of the site, as it does at
+lore.kernel.org. A client that calls itself a browser solves a challenge in
+JavaScript once a week. Programs that name themselves pass without one, and
+so does every request for a feed.
+
 ## Development
 
 ```console
@@ -177,6 +182,7 @@ Not affiliated with NixOS or GitHub.
 [NixOS/nixpkgs]: https://github.com/NixOS/nixpkgs
 [public-inbox]: https://public-inbox.org/README.html
 [lore.kernel.org]: https://lore.kernel.org
+[Anubis]: https://anubis.techaro.lol
 [fzakaria/nixlore-nixpkgs-0]: https://github.com/fzakaria/nixlore-nixpkgs-0
 [fzakaria/nixlore-nixpkgs-1]: https://github.com/fzakaria/nixlore-nixpkgs-1
 [voidlinux-github]: https://inbox.vuxu.org/voidlinux-github/

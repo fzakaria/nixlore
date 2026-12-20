@@ -1,0 +1,88 @@
+# The policy of Anubis, which stands in front of the site
+# (nixlore-guard.service) and decides for every request whether the client
+# must first solve a challenge in JavaScript.
+#
+# A client that calls itself a browser is challenged, and a program is not:
+# git, curl, b4, lei and feed readers name themselves and pass. A crawler
+# that poses as a browser and runs no script never gets to the site, which
+# is what keeps public-inbox answering when such a crawler walks the
+# archive.
+#
+# The rules and the thresholds are the ones Anubis 1.28 ships as its
+# built-in policy (data/botPolicies.yaml), without the rules that need a
+# GeoIP database, and with one rule added: the rule for feeds.
+bots:
+  # Clients that are refused whatever they ask for: known abusers, and the
+  # crawlers of AI companies by the names they give themselves.
+  - import: (data)/bots/_deny-pathological.yaml
+  - import: (data)/bots/aggressive-brazilian-scrapers.yaml
+  - import: (data)/common/domain-fronting.yaml
+  - import: (data)/meta/ai-block-aggressive.yaml
+  - import: (data)/crawlers/xai.yaml
+
+  # Search engines, by their names and the addresses they crawl from.
+  - import: (data)/crawlers/_allow-good.yaml
+
+  # /robots.txt, /favicon.ico and /.well-known/ are for every client.
+  - import: (data)/common/keep-internet-working.yaml
+
+  # A feed is for a program, and many feed readers call themselves
+  # Mozilla, so a feed is never challenged: the feed of the list and of a
+  # thread by its name, and the feed of a search by the format public-inbox
+  # is asked for.
+  - name: feeds
+    action: ALLOW
+    expression:
+      any:
+        - path.endsWith(".atom")
+        - '"x" in query && query["x"] == "A"'
+
+  - import: (data)/clients/x-firefox-ai.yaml
+
+  # Every client that calls itself a browser weighs enough for a challenge.
+  - name: generic-browser
+    user_agent_regex: >-
+      Mozilla|Opera
+    action: WEIGH
+    weight:
+      adjust: 10
+
+# What the weight of a request leads to. A client that matched no rule
+# weighs nothing and passes.
+thresholds:
+  - name: minimal-suspicion
+    expression: weight <= 0
+    action: ALLOW
+  - name: mild-suspicion
+    expression:
+      all:
+        - weight > 0
+        - weight < 10
+    action: CHALLENGE
+    challenge:
+      algorithm: metarefresh
+      difficulty: 1
+  - name: moderate-suspicion
+    expression:
+      all:
+        - weight >= 10
+        - weight < 20
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 2
+  - name: mild-proof-of-work
+    expression:
+      all:
+        - weight >= 20
+        - weight < 30
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 4
+  - name: extreme-suspicion
+    expression: weight >= 30
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 6

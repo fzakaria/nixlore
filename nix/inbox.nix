@@ -14,6 +14,9 @@
 #   nixlore-inbox serve  <state dir> <listen>       run public-inbox-httpd
 #   nixlore-inbox web    <state dir> <listen> <public-inbox address>
 #                                                   run the site in front
+#   nixlore-inbox guard  <state dir> <listen> <site address>
+#                                                   run Anubis in front of
+#                                                   the site
 #
 # The state directory holds everything that is not in the Nix store:
 #
@@ -26,6 +29,7 @@
 #   nixpkgs.git   the commits of the pull requests
 #   mirrored/     one file per part, touched when the part was pushed
 #   watch.json    the problems the owner was last mailed about
+#   guard.key     the key Anubis signs its cookies with
 #
 # The local run (`nix run .#dev`), the end-to-end check and the server all
 # go through this command, so they cannot drift apart.
@@ -64,6 +68,13 @@ let
   probeAttempts = 3;
   probeTimeoutSeconds = 30;
   probePauseSeconds = 10;
+
+  # The key Anubis signs its cookies with is this many random bytes,
+  # written as hexadecimal digits.
+  guardKeyBytes = 32;
+
+  # The status curl exits with when the time of --max-time is over.
+  curlTimedOut = 28;
 in
 pkgs.writeShellApplication {
   name = "nixlore-inbox";
@@ -71,6 +82,7 @@ pkgs.writeShellApplication {
     nixlore
     perl
     pkgs.public-inbox
+    pkgs.anubis
     pkgs.gitMinimal
     pkgs.coreutils
     pkgs.curl
@@ -87,6 +99,7 @@ pkgs.writeShellApplication {
       echo "       nixlore-inbox probe <state dir> <public-inbox address>" >&2
       echo "       nixlore-inbox serve <state dir> <listen address>" >&2
       echo "       nixlore-inbox web <state dir> <listen address> <public-inbox address>" >&2
+      echo "       nixlore-inbox guard <state dir> <listen address> <address of the site>" >&2
       exit 2
     }
     if [ "$#" -lt 2 ]; then
@@ -140,6 +153,17 @@ pkgs.writeShellApplication {
         fi
         url=$3
         mkdir -p "$state/inbox"
+
+        # Anubis signs the cookie of a visitor who solved its challenge.
+        # The key is kept, so a restart of Anubis does not send every
+        # visitor back to the challenge.
+        if [ ! -s "$state/guard.key" ]; then
+          (
+            umask 077
+            od --address-radix=n --format=x1 --read-bytes=${toString guardKeyBytes} /dev/urandom \
+              | tr --delete ' \n' > "$state/guard.key"
+          )
+        fi
 
         # Creating the inbox a second time only updates its config.
         public-inbox-init -V2 -L full \
@@ -271,9 +295,10 @@ pkgs.writeShellApplication {
         fi
 
         # The site is asked on the loopback address, whatever address
-        # the site listens on. The front page is the site's own, and the
-        # feed comes through the site from public-inbox, so the two
-        # together show that both servers answer.
+        # Anubis listens on in front of the site. The front page is the
+        # site's own, and the feed comes through the site from
+        # public-inbox, so the two together show that all three servers
+        # answer.
         port=''${3##*:}
         exec nixlore watch -spool "$state/spool" -mirrored "$state/mirrored" \
           -state "$state/watch.json" -name ${domain} -to "$NIXLORE_ALERT_TO" \
@@ -320,6 +345,26 @@ pkgs.writeShellApplication {
         exec nixlore serve -spool "$state/spool" -repo ${repository} \
           -domain ${domain} -listen "$3" -upstream "http://$4" \
           -mirror "$mirror" -mirrored "$state/mirrored"
+        ;;
+
+      guard)
+        if [ "$#" -ne 4 ]; then
+          usage
+        fi
+
+        # Anubis reads every option from the environment as well, under
+        # the option's name in capitals. PUBLIC_URL is in the environment
+        # of the machine's units for setup.sh, and as an option of Anubis
+        # it means a mode in which Anubis passes nothing on to the site.
+        unset PUBLIC_URL
+
+        # The numbers Anubis counts are for nobody outside the machine,
+        # so they are served on a socket in the state directory and not
+        # on a port.
+        exec anubis -bind "$3" -target "http://$4" \
+          -policy-fname ${../deploy/anubis-policy.yaml} \
+          -ed25519-private-key-hex-file "$state/guard.key" \
+          -metrics-bind-network unix -metrics-bind "$state/guard-metrics.sock"
         ;;
 
       *)

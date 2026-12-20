@@ -57,6 +57,15 @@ const (
 	probePause   = 5 * time.Second
 	probeTimeout = 10 * time.Second
 
+	// clientHeader is the header Anubis, which stands in front of the
+	// site, reads the client of a request from, and loopback is the
+	// client a probe names: the machine itself. Anubis refuses a request
+	// that names no client, and no proxy stands between a probe and
+	// Anubis to name one. X-Forwarded-For would not do: Anubis drops a
+	// loopback address from that header.
+	clientHeader = "X-Real-IP"
+	loopback     = "127.0.0.1"
+
 	// sendTimeout bounds the request to the mail gateway.
 	sendTimeout = 30 * time.Second
 
@@ -332,6 +341,7 @@ func probe(ctx context.Context, address string) string {
 	if err != nil {
 		return err.Error()
 	}
+	request.Header.Set(clientHeader, loopback)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return err.Error()

@@ -183,6 +183,29 @@ func TestCheckProbe(t *testing.T) {
 	}
 }
 
+// TestProbeNamesItsClient checks that a probe names the machine itself as
+// the client of its request, in the header Anubis reads the client from.
+// Anubis refuses a request that names no client. The stand-in answers
+// 200 only to a request that names one.
+func TestProbeNamesItsClient(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get(clientHeader) == "" {
+			writer.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer site.Close()
+
+	watcher := Watcher{
+		Spool:  syncedSpool(t, now),
+		Probes: []string{site.URL},
+		Now:    func() time.Time { return now },
+		Pause:  func(time.Duration) {},
+	}
+	if problems := watcher.Check(context.Background()); len(problems) != 0 {
+		t.Errorf("problems = %v, want none", problems)
+	}
+}
+
 // TestDecide checks when a mail goes out, from what the owner was last
 // told and what is wrong now: a problem the owner was not told of is
 // reported at once, the same problems again only after RemindEvery, a

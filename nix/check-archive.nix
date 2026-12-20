@@ -1,6 +1,7 @@
-# End-to-end check with a real public-inbox: the two threads of the Go
-# fixtures are converted to mail and imported, then both servers start and
-# are asked for what a visitor and a mail client would ask for.
+# End-to-end check with a real public-inbox and a real Anubis: the two
+# threads of the Go fixtures are converted to mail and imported, then the
+# three servers start as on the machine and are asked for what a visitor,
+# a mail client and a crawler would ask for.
 {
   pkgs,
   nixlore,
@@ -9,6 +10,21 @@
 let
   fixtures = ../internal/github/testdata;
   site = "http://127.0.0.1:8080";
+
+  # The addresses behind Anubis: the site, and public-inbox.
+  siteListen = "127.0.0.1:8082";
+  loreListen = "127.0.0.1:8081";
+
+  # An address nothing listens on.
+  nobodyListens = "127.0.0.1:8083";
+
+  # The visitor the proxy in front of the machine would name. Anubis
+  # refuses a request that names no client. The address is one of those
+  # set aside for examples.
+  visitor = "X-Forwarded-For: 203.0.113.7";
+
+  # What a browser calls itself, and so does a crawler that poses as one.
+  browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 in
 pkgs.runCommand "nixlore-archive-check"
   {
@@ -38,26 +54,34 @@ pkgs.runCommand "nixlore-archive-check"
     nixlore mail -spool "$state/spool" -maildir "$state/maildir" -all
     nixlore-inbox import "$state"
 
-    nixlore-inbox serve "$state" 127.0.0.1:8081 &
-    nixlore-inbox web "$state" 127.0.0.1:8080 127.0.0.1:8081 &
+    nixlore-inbox serve "$state" ${loreListen} &
+    nixlore-inbox web "$state" ${siteListen} ${loreListen} &
+    nixlore-inbox guard "$state" 127.0.0.1:8080 ${siteListen} &
 
-    # Both servers must answer before the first question.
-    for address in 127.0.0.1:8081/nixpkgs/ 127.0.0.1:8080/static/style.css; do
+    # The three servers must answer before the first question.
+    for address in ${loreListen}/nixpkgs/ ${siteListen}/static/style.css 127.0.0.1:8080/static/style.css; do
       for attempt in $(seq 1 50); do
-        if curl --silent --fail --output /dev/null "http://$address"; then
+        if curl --silent --fail --output /dev/null --header '${visitor}' "http://$address"; then
           break
         fi
         sleep 0.2
       done
     done
 
-    # ask <path> <text>: the answer to the path must hold the text.
+    # ask <path> <text>: the answer to the path must hold the text. The
+    # request goes through Anubis and calls itself curl, as a program
+    # does.
     ask() {
-      if ! curl --silent --show-error --fail "${site}$1" | grep --quiet --fixed-strings -- "$2"; then
+      if ! curl --silent --show-error --fail --header '${visitor}' "${site}$1" | grep --quiet --fixed-strings -- "$2"; then
         echo "FAIL: $1 lacks: $2" >&2
         exit 1
       fi
       echo "ok: $1"
+    }
+
+    # browse <path>: what a client that calls itself a browser gets.
+    browse() {
+      curl --silent --show-error --header '${visitor}' --user-agent '${browser}' "${site}$1"
     }
 
     # The page of a thread, from the spool.
@@ -73,10 +97,39 @@ pkgs.runCommand "nixlore-archive-check"
     ask /nixpkgs/4242@nixpkgs.nixlore.dev/raw 'X-GitHub-Login: alice'
     ask /lore/nixpkgs/ 'hello: 2.12'
 
+    # A client that calls itself a browser must first pass the challenge
+    # of Anubis: the answer is the challenge and not the page. A crawler
+    # that poses as a browser and runs no script gets no further.
+    if browse /nixpkgs/4242 | grep --quiet --fixed-strings '<p>Bumps hello.</p>'; then
+      echo "FAIL: a browser gets a page without a challenge" >&2
+      exit 1
+    fi
+    if ! browse /nixpkgs/4242 | grep --quiet --ignore-case 'anubis'; then
+      echo "FAIL: a browser gets something other than the challenge of Anubis" >&2
+      exit 1
+    fi
+    echo "ok: a browser is challenged"
+
+    # A feed is for a program, and many feed readers call themselves a
+    # browser, so nobody is challenged for a feed: the feed of the list,
+    # the feed of a thread and the feed of a search.
+    for feed in /nixpkgs/new.atom /nixpkgs/4242@nixpkgs.nixlore.dev/t.atom '/nixpkgs/?q=s:segfault&x=A'; do
+      if ! browse "$feed" | grep --quiet --fixed-strings '<feed'; then
+        echo "FAIL: $feed is no feed for a client that calls itself a browser" >&2
+        exit 1
+      fi
+      echo "ok: $feed is not challenged"
+    done
+
     # Before the first push, git gets the refs of the part from
-    # public-inbox.
+    # public-inbox, through Anubis.
     refs='/nixpkgs/0/info/refs?service=git-upload-pack'
     ask "$refs" 'refs/heads/master'
+    if ! git -c http.extraHeader='${visitor}' ls-remote ${site}/nixpkgs/0 | grep --quiet --fixed-strings 'refs/heads/master'; then
+      echo "FAIL: git cannot list the refs of the part" >&2
+      exit 1
+    fi
+    echo "ok: git lists the refs of the part"
 
     # The mirroring pushes the part: the mirror then holds the commit
     # the inbox holds.
@@ -90,16 +143,16 @@ pkgs.runCommand "nixlore-archive-check"
     echo "ok: the mirror holds the part"
 
     # After the push, the site sends git to the mirror for the refs.
-    if ! curl --silent --show-error --output /dev/null --dump-header - "${site}$refs" \
+    if ! curl --silent --show-error --output /dev/null --dump-header - --header '${visitor}' "${site}$refs" \
       | grep --quiet --fixed-strings "Location: ''${NIXLORE_MIRROR}0/info/refs?service=git-upload-pack"; then
       echo "FAIL: $refs does not lead to the mirror" >&2
       exit 1
     fi
     echo "ok: $refs leads to the mirror"
 
-    # The watcher finds nothing wrong with a site that answers and a
-    # mirror that was just pushed, so it mails nobody, and remembers
-    # that it reported no problem.
+    # The watcher finds nothing wrong with a site that answers through
+    # Anubis and a mirror that was just pushed, so it mails nobody, and
+    # remembers that it reported no problem.
     NIXLORE_ALERT_TO=owner@example.com nixlore-inbox watch "$state" 127.0.0.1:8080
     if ! grep --quiet --fixed-strings '"problems": null' "$state/watch.json"; then
       echo "FAIL: the watcher found a problem: $(cat "$state/watch.json")" >&2
@@ -110,14 +163,15 @@ pkgs.runCommand "nixlore-archive-check"
     # The probe passes while public-inbox answers, and fails on an
     # address where no server listens. The failure is what makes systemd
     # restart public-inbox on the machine.
-    if ! nixlore-inbox probe "$state" 127.0.0.1:8081; then
+    if ! nixlore-inbox probe "$state" ${loreListen}; then
       echo "FAIL: the probe fails on a public-inbox that answers" >&2
       exit 1
     fi
-    if nixlore-inbox probe "$state" 127.0.0.1:8082; then
+    if nixlore-inbox probe "$state" ${nobodyListens}; then
       echo "FAIL: the probe passes without a public-inbox" >&2
       exit 1
     fi
+
     echo "ok: the probe tells whether public-inbox answers"
 
     touch $out

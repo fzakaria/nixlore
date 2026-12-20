@@ -3,8 +3,8 @@
 #
 #   setup.sh <public url>
 #
-# The site listens on port 8000, in front of public-inbox on a loopback
-# port. Safe to run again after a new
+# Anubis listens on port 8000, in front of the site and of public-inbox,
+# which listen on loopback ports. Safe to run again after a new
 # bundle is uploaded: the inbox and everything else in /var/lib/nixlore
 # is kept, and the server restarts on the new bundle.
 set -eu
@@ -24,6 +24,9 @@ LISTEN=0.0.0.0:8000
 # public-inbox is reached only through the site.
 LORE_LISTEN=127.0.0.1:8001
 
+# The site is reached only through Anubis.
+SITE_LISTEN=127.0.0.1:8002
+
 # The service runs as its own user, which owns the state directory.
 if ! id nixlore > /dev/null 2>&1; then
   useradd --system --home-dir "$STATE" --shell /usr/sbin/nologin nixlore
@@ -35,17 +38,18 @@ cat > /etc/nixlore/env << ENV_END
 PUBLIC_URL=$PUBLIC_URL
 LISTEN=$LISTEN
 LORE_LISTEN=$LORE_LISTEN
+SITE_LISTEN=$SITE_LISTEN
 ENV_END
 
 # Create the inbox, or point an existing one at the new bundle's files.
 runuser -u nixlore -- "$BUNDLE/bin/nixlore-inbox" setup "$STATE" "$PUBLIC_URL"
 
-for unit in nixlore-httpd.service nixlore-web.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer nixlore-watch.service nixlore-watch.timer nixlore-probe.service nixlore-probe.timer nixlore-revive.service; do
+for unit in nixlore-httpd.service nixlore-web.service nixlore-guard.service nixlore-sync.service nixlore-sync.timer nixlore-backfill.service nixlore-mirror.service nixlore-mirror.timer nixlore-watch.service nixlore-watch.timer nixlore-probe.service nixlore-probe.timer nixlore-revive.service; do
   install -m 644 "$BUNDLE/deploy/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload
-systemctl enable nixlore-httpd.service nixlore-web.service
-systemctl restart nixlore-httpd.service nixlore-web.service
+systemctl enable nixlore-httpd.service nixlore-web.service nixlore-guard.service
+systemctl restart nixlore-httpd.service nixlore-web.service nixlore-guard.service
 
 # The probe restarts public-inbox when public-inbox stops answering.
 systemctl enable --now nixlore-probe.timer
