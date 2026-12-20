@@ -74,11 +74,21 @@ pkgs.runCommand "nixlore-archive-check"
       done
     done
 
+    # holds <text>: the standard input must hold the text. The input is
+    # read to its end before the search. A search that stops at the first
+    # match closes the pipe while curl still writes a long answer, curl
+    # fails, and the pipeline fails with curl whatever the search found.
+    holds() {
+      local answer
+      answer=$(cat)
+      grep --quiet --fixed-strings -- "$1" <<< "$answer"
+    }
+
     # ask <path> <text>: the answer to the path must hold the text. The
     # request goes through Anubis and calls itself curl, as a program
     # does.
     ask() {
-      if ! curl --silent --show-error --fail --header '${visitor}' "${site}$1" | grep --quiet --fixed-strings -- "$2"; then
+      if ! curl --silent --show-error --fail --header '${visitor}' "${site}$1" | holds "$2"; then
         echo "FAIL: $1 lacks: $2" >&2
         exit 1
       fi
@@ -114,11 +124,11 @@ pkgs.runCommand "nixlore-archive-check"
     # A client that calls itself a browser must first pass the challenge
     # of Anubis: the answer is the challenge and not the page. A crawler
     # that poses as a browser and runs no script gets no further.
-    if browse /nixpkgs/4242 | grep --quiet --fixed-strings '<p>Bumps hello.</p>'; then
+    if browse /nixpkgs/4242 | holds '<p>Bumps hello.</p>'; then
       echo "FAIL: a browser gets a page without a challenge" >&2
       exit 1
     fi
-    if ! browse /nixpkgs/4242 | grep --quiet --ignore-case 'anubis'; then
+    if ! browse /nixpkgs/4242 | holds 'anubis'; then
       echo "FAIL: a browser gets something other than the challenge of Anubis" >&2
       exit 1
     fi
@@ -128,7 +138,7 @@ pkgs.runCommand "nixlore-archive-check"
     # browser, so nobody is challenged for a feed: the feed of the list,
     # the feed of a thread and the feed of a search.
     for feed in /nixpkgs/new.atom /nixpkgs/4242@nixpkgs.nixlore.dev/t.atom '/nixpkgs/?q=s:segfault&x=A'; do
-      if ! browse "$feed" | grep --quiet --fixed-strings '<feed'; then
+      if ! browse "$feed" | holds '<feed'; then
         echo "FAIL: $feed is no feed for a client that calls itself a browser" >&2
         exit 1
       fi
@@ -138,7 +148,7 @@ pkgs.runCommand "nixlore-archive-check"
     # The link public-inbox gives every message, to the list at the time
     # of the message, leads to public-inbox's listing under /lore/.
     if ! curl --silent --show-error --output /dev/null --dump-header - --header '${visitor}' '${site}/nixpkgs/?t=20260101000000' \
-      | grep --quiet --fixed-strings 'Location: /lore/nixpkgs/?t=20260101000000'; then
+      | holds 'Location: /lore/nixpkgs/?t=20260101000000'; then
       echo "FAIL: the list at a time does not lead to /lore/" >&2
       exit 1
     fi
@@ -148,7 +158,7 @@ pkgs.runCommand "nixlore-archive-check"
     # public-inbox, through Anubis.
     refs='/nixpkgs/0/info/refs?service=git-upload-pack'
     ask "$refs" 'refs/heads/master'
-    if ! git -c http.extraHeader='${visitor}' ls-remote ${site}/nixpkgs/0 | grep --quiet --fixed-strings 'refs/heads/master'; then
+    if ! git -c http.extraHeader='${visitor}' ls-remote ${site}/nixpkgs/0 | holds 'refs/heads/master'; then
       echo "FAIL: git cannot list the refs of the part" >&2
       exit 1
     fi
@@ -167,7 +177,7 @@ pkgs.runCommand "nixlore-archive-check"
 
     # After the push, the site sends git to the mirror for the refs.
     if ! curl --silent --show-error --output /dev/null --dump-header - --header '${visitor}' "${site}$refs" \
-      | grep --quiet --fixed-strings "Location: ''${NIXLORE_MIRROR}0/info/refs?service=git-upload-pack"; then
+      | holds "Location: ''${NIXLORE_MIRROR}0/info/refs?service=git-upload-pack"; then
       echo "FAIL: $refs does not lead to the mirror" >&2
       exit 1
     fi
