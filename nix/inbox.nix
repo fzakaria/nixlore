@@ -63,6 +63,10 @@ let
   # The sync, which uses the same token, spends a few hundred an hour.
   backfillReserve = 1000;
 
+  # public-inbox serves one request at a time in each worker, and the
+  # machine has two processors.
+  inboxWorkers = 2;
+
   # A probe of public-inbox fails after this many attempts. A long search
   # holds up public-inbox's one worker, so each attempt waits a while.
   probeAttempts = 3;
@@ -335,7 +339,7 @@ pkgs.writeShellApplication {
         if [ "$#" -ne 3 ]; then
           usage
         fi
-        exec public-inbox-httpd -l "http://$3"
+        exec public-inbox-httpd -W ${toString inboxWorkers} -l "http://$3"
         ;;
 
       web)

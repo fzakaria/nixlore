@@ -25,6 +25,9 @@ let
 
   # What a browser calls itself, and so does a crawler that poses as one.
   browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+
+  # public-inbox runs a process that starts the workers, and the workers.
+  inboxProcesses = 3;
 in
 pkgs.runCommand "nixlore-archive-check"
   {
@@ -83,6 +86,14 @@ pkgs.runCommand "nixlore-archive-check"
     browse() {
       curl --silent --show-error --header '${visitor}' --user-agent '${browser}' "${site}$1"
     }
+
+    # public-inbox runs the workers the machine has processors for.
+    running=$(grep --files-with-matches 'public-inbox-http[d]' /proc/[0-9]*/cmdline | wc --lines)
+    if [ "$running" -ne ${toString inboxProcesses} ]; then
+      echo "FAIL: $running processes of public-inbox-httpd, want ${toString inboxProcesses}" >&2
+      exit 1
+    fi
+    echo "ok: public-inbox runs its workers"
 
     # The page of a thread, from the spool.
     ask /nixpkgs/4242 '<p>Bumps hello.</p>'
