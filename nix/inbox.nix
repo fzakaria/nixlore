@@ -9,8 +9,8 @@
 #   nixlore-inbox watch  <state dir> <listen>       mail the owner if the
 #                                                   archive has stopped
 #   nixlore-inbox probe  <state dir> <public-inbox address>
-#                                                   fail if public-inbox does
-#                                                   not answer
+#                                                   fail if public-inbox drops
+#                                                   new connections
 #   nixlore-inbox serve  <state dir> <listen>       run public-inbox-httpd
 #   nixlore-inbox web    <state dir> <listen> <public-inbox address>
 #                                                   run the site in front
@@ -67,11 +67,14 @@ let
   # machine has two processors.
   inboxWorkers = 2;
 
-  # A probe of public-inbox fails after this many attempts. A long search
-  # holds up public-inbox's one worker, so each attempt waits a while.
-  probeAttempts = 3;
-  probeTimeoutSeconds = 30;
-  probePauseSeconds = 10;
+  # A probe of public-inbox makes this many connections. The workers take
+  # the connections between them, and one worker can drop its connections
+  # while the other answers, so one connection is not enough to tell. A
+  # public-inbox that drops connections does so at once, so an attempt need
+  # not wait long for an answer.
+  probeAttempts = 6;
+  probeTimeoutSeconds = 10;
+  probePauseSeconds = 1;
 
   # The key Anubis signs its cookies with is this many random bytes,
   # written as hexadecimal digits.
@@ -318,21 +321,42 @@ pkgs.writeShellApplication {
         # public-inbox is asked directly, on a new connection for every
         # attempt. The site keeps connections to public-inbox open, and
         # an open connection can still answer after public-inbox has
-        # begun to drop every new one. The feed needs git as well as the
-        # index, so an answer shows that both work.
+        # begun to drop every new one.
+        dropped=0
         for attempt in $(seq 1 ${toString probeAttempts}); do
-          if curl --silent --show-error --fail --output /dev/null \
-            --max-time ${toString probeTimeoutSeconds} "http://$3/${inbox}/new.atom"; then
-            exit 0
+          status=0
+          curl --silent --show-error --output /dev/null \
+            --max-time ${toString probeTimeoutSeconds} "http://$3/${inbox}/new.atom" || status=$?
+
+          # No answer in time means that public-inbox is busy: a worker
+          # has a long search to finish, or more visitors than the
+          # workers can serve. A restart would drop the requests that
+          # wait and keep everybody out for longer, so a busy
+          # public-inbox does not fail the probe, and is not asked again.
+          if [ "$status" -eq ${toString curlTimedOut} ]; then
+            echo "nixlore-inbox: public-inbox is busy: no answer in ${toString probeTimeoutSeconds} seconds" >&2
+            break
           fi
-          echo "nixlore-inbox: attempt $attempt of ${toString probeAttempts}: public-inbox does not answer" >&2
+
+          # Any answer shows that a worker took the connection. Every
+          # other failure is a connection that was dropped or refused.
+          if [ "$status" -ne 0 ]; then
+            dropped=$((dropped + 1))
+            echo "nixlore-inbox: attempt $attempt of ${toString probeAttempts}: public-inbox drops or refuses the connection" >&2
+          fi
 
           # No attempt follows the last one, so no pause does either.
           if [ "$attempt" -lt ${toString probeAttempts} ]; then
             sleep ${toString probePauseSeconds}
           fi
         done
-        exit 1
+
+        # One dropped connection is enough: a worker that drops one
+        # connection drops every connection it takes.
+        if [ "$dropped" -gt 0 ]; then
+          exit 1
+        fi
+        exit 0
         ;;
 
       serve)

@@ -15,8 +15,9 @@ let
   siteListen = "127.0.0.1:8082";
   loreListen = "127.0.0.1:8081";
 
-  # An address nothing listens on.
+  # An address nothing listens on, and the address of a stand-in server.
   nobodyListens = "127.0.0.1:8083";
+  standInListen = "127.0.0.1:8084";
 
   # The visitor the proxy in front of the machine would name. Anubis
   # refuses a request that names no client. The address is one of those
@@ -36,6 +37,8 @@ pkgs.runCommand "nixlore-archive-check"
       inbox
       pkgs.curl
       pkgs.gitMinimal
+      pkgs.netcat-openbsd
+      pkgs.procps
     ];
   }
   ''
@@ -192,6 +195,33 @@ pkgs.runCommand "nixlore-archive-check"
       exit 1
     fi
 
+    # One worker of public-inbox can drop its connections while the
+    # other worker answers, so one dropped connection fails the probe.
+    # The stand-in answers one connection and drops the next.
+    while true; do
+      printf 'HTTP/1.0 200 OK\r\n\r\n' | nc -l -N ${
+        builtins.replaceStrings [ ":" ] [ " " ] standInListen
+      } > /dev/null
+      nc -l -N ${builtins.replaceStrings [ ":" ] [ " " ] standInListen} < /dev/null > /dev/null
+    done &
+    halfBroken=$!
+    sleep 1
+    if nixlore-inbox probe "$state" ${standInListen}; then
+      echo "FAIL: the probe passes on a public-inbox that drops every other connection" >&2
+      exit 1
+    fi
+    kill "$halfBroken"
+    pkill -x nc || true
+
+    # A server that takes the connection and does not answer in time is
+    # busy, which a restart makes worse, so the probe passes there too.
+    # The stand-in for the busy server is a listener that never writes.
+    sleep infinity | nc -l ${builtins.replaceStrings [ ":" ] [ " " ] standInListen} > /dev/null &
+    sleep 1
+    if ! nixlore-inbox probe "$state" ${standInListen}; then
+      echo "FAIL: the probe fails on a public-inbox that is busy" >&2
+      exit 1
+    fi
     echo "ok: the probe tells whether public-inbox answers"
 
     touch $out
