@@ -121,6 +121,15 @@ pkgs.runCommand "nixlore-archive-check"
       echo "ok: $feed is not challenged"
     done
 
+    # The link public-inbox gives every message, to the list at the time
+    # of the message, leads to public-inbox's listing under /lore/.
+    if ! curl --silent --show-error --output /dev/null --dump-header - --header '${visitor}' '${site}/nixpkgs/?t=20260101000000' \
+      | grep --quiet --fixed-strings 'Location: /lore/nixpkgs/?t=20260101000000'; then
+      echo "FAIL: the list at a time does not lead to /lore/" >&2
+      exit 1
+    fi
+    ask '/lore/nixpkgs/?t=20991231000000' 'hello: 2.12'
+
     # Before the first push, git gets the refs of the part from
     # public-inbox, through Anubis.
     refs='/nixpkgs/0/info/refs?service=git-upload-pack'

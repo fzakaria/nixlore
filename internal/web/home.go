@@ -274,9 +274,10 @@ func (s *Server) rowOf(entry catalog.Entry) row {
 }
 
 // listRoot serves the address of the list itself. public-inbox answers
-// searches there, so the request is one of five things: a thread number
+// searches there, so the request is one of six things: a thread number
 // or a login typed into the search box, a search for a person to read, a
-// search for a program to read, or a visit to the list.
+// search for a program to read, public-inbox's listing at a time, or a
+// visit to the list.
 func (s *Server) listRoot(writer http.ResponseWriter, request *http.Request) {
 	parameters := request.URL.Query()
 	query := strings.TrimSpace(parameters.Get(queryParameter))
@@ -284,6 +285,14 @@ func (s *Server) listRoot(writer http.ResponseWriter, request *http.Request) {
 	// A request that names a format is for a program.
 	if parameters.Has(formatParameter) {
 		s.proxy.ServeHTTP(writer, request)
+		return
+	}
+
+	// The front page has no listing by time, and public-inbox has one
+	// under lorePrefix. Without the redirect the request would get the
+	// front page, whatever time the request names.
+	if query == "" && parameters.Has(timeParameter) {
+		http.Redirect(writer, request, lorePrefix+request.URL.RequestURI(), http.StatusFound)
 		return
 	}
 	if query == "" {

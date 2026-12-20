@@ -486,6 +486,19 @@ func TestNumberQuery(t *testing.T) {
 	}
 }
 
+// TestListingAtTime checks the address public-inbox links every message
+// to: the list with a time, which is public-inbox's listing of the
+// threads up to that time. The site's own front page has no listing by
+// time, so the request is sent to the same address under /lore/, where
+// public-inbox answers.
+func TestListingAtTime(t *testing.T) {
+	handler, _ := newSite(t, inboxImported)
+	status, location, _ := get(t, handler, "/nixpkgs/?t=20260724015832")
+	if status != http.StatusFound || location != "/lore/nixpkgs/?t=20260724015832" {
+		t.Errorf("status %d, location %q", status, location)
+	}
+}
+
 // TestPassThrough checks what the site leaves to public-inbox: a search
 // in a machine-readable format, the feeds and git repositories under the
 // list, and everything under /lore/, which is public-inbox's own

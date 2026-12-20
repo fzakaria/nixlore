@@ -69,6 +69,11 @@ const (
 	queryParameter  = "q"
 	formatParameter = "x"
 
+	// timeParameter is the query parameter of public-inbox's listing of
+	// the threads up to a time. public-inbox links every message to the
+	// list with the time of the message.
+	timeParameter = "t"
+
 	// atomFormat is the value of formatParameter for an Atom feed.
 	atomFormat = "A"
 
