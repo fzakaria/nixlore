@@ -145,6 +145,15 @@ pkgs.runCommand "nixlore-archive-check"
       echo "ok: $feed is not challenged"
     done
 
+    # What crawlers are asked to leave alone is for every client,
+    # whatever the client calls itself.
+    ask /robots.txt 'Disallow: /lore/'
+    if ! browse /robots.txt | holds 'Disallow: /lore/'; then
+      echo "FAIL: a client that calls itself a browser gets no /robots.txt" >&2
+      exit 1
+    fi
+    echo "ok: /robots.txt is not challenged"
+
     # The link public-inbox gives every message, to the list at the time
     # of the message, leads to public-inbox's listing under /lore/.
     if ! curl --silent --show-error --output /dev/null --dump-header - --header '${visitor}' '${site}/nixpkgs/?t=20260101000000' \

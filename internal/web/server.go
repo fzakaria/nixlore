@@ -225,6 +225,9 @@ func (s *Server) Handler() http.Handler {
 	// The page of a GitHub account.
 	mux.HandleFunc("GET "+personPrefix+"{"+loginValue+"}", s.person)
 
+	// What crawlers are asked to leave alone.
+	mux.HandleFunc("GET "+robotsPath, s.robots)
+
 	// The stylesheet.
 	static, err := fs.Sub(assets, "static")
 	if err != nil {

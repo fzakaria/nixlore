@@ -499,6 +499,26 @@ func TestListingAtTime(t *testing.T) {
 	}
 }
 
+// TestRobots checks what the site tells crawlers to stay away from: it
+// asks for /robots.txt and expects a rule for every client that forbids
+// public-inbox's interface under /lore/ and the filtered listings of an
+// account, and expects that public-inbox was not asked.
+func TestRobots(t *testing.T) {
+	handler, fake := newSite(t, inboxImported)
+	status, _, body := get(t, handler, "/robots.txt")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+	mustContain(t, body,
+		"User-agent: *\n",
+		"Disallow: /lore/\n",
+		"Disallow: /u/*?\n",
+	)
+	if fake.saw("/robots.txt") {
+		t.Error("/robots.txt was forwarded to public-inbox")
+	}
+}
+
 // TestPassThrough checks what the site leaves to public-inbox: a search
 // in a machine-readable format, the feeds and git repositories under the
 // list, and everything under /lore/, which is public-inbox's own
