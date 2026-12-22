@@ -27,6 +27,11 @@ let
   # What a browser calls itself, and so does a crawler that poses as one.
   browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 
+  # How hard the challenge of Anubis is for a browser: for a page of the
+  # site, and for a page of public-inbox's interface under /lore/.
+  siteDifficulty = 2;
+  loreDifficulty = 5;
+
   # public-inbox runs a process that starts the workers, and the workers.
   inboxProcesses = 3;
 in
@@ -134,10 +139,30 @@ pkgs.runCommand "nixlore-archive-check"
     fi
     echo "ok: a browser is challenged"
 
+    # challenged <path> <difficulty>: a browser must get a challenge of
+    # the difficulty for the path. Anubis writes the rules of a challenge
+    # into the page that solves the challenge.
+    challenged() {
+      if ! browse "$1" | holds '"rules":{"algorithm":"fast","difficulty":'"$2"'}'; then
+        echo "FAIL: the challenge for $1 is not of difficulty $2" >&2
+        exit 1
+      fi
+      echo "ok: the challenge for $1 is of difficulty $2"
+    }
+
+    # A page of public-inbox's interface costs public-inbox more than a
+    # page of the site costs the site, and the crawlers that solve a
+    # challenge for every page ask for the pages under /lore/. The
+    # challenge there is the harder one.
+    challenged /nixpkgs/4242 ${toString siteDifficulty}
+    challenged /lore/nixpkgs/ ${toString loreDifficulty}
+    challenged /lore/nixpkgs/4242@nixpkgs.nixlore.dev/T/ ${toString loreDifficulty}
+
     # A feed is for a program, and many feed readers call themselves a
     # browser, so nobody is challenged for a feed: the feed of the list,
-    # the feed of a thread and the feed of a search.
-    for feed in /nixpkgs/new.atom /nixpkgs/4242@nixpkgs.nixlore.dev/t.atom '/nixpkgs/?q=s:segfault&x=A'; do
+    # the feed of a thread and the feed of a search, and the feed of the
+    # list under /lore/.
+    for feed in /nixpkgs/new.atom /nixpkgs/4242@nixpkgs.nixlore.dev/t.atom '/nixpkgs/?q=s:segfault&x=A' /lore/nixpkgs/new.atom; do
       if ! browse "$feed" | holds '<feed'; then
         echo "FAIL: $feed is no feed for a client that calls itself a browser" >&2
         exit 1

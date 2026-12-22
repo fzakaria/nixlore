@@ -10,7 +10,8 @@
 #
 # The rules and the thresholds are the ones Anubis 1.28 ships as its
 # built-in policy (data/botPolicies.yaml), without the rules that need a
-# GeoIP database, and with one rule added: the rule for feeds.
+# GeoIP database, and with two rules added: the rule for feeds, and the
+# rule for public-inbox's interface under /lore/.
 bots:
   # Clients that are refused whatever they ask for: known abusers, and the
   # crawlers of AI companies by the names they give themselves.
@@ -38,6 +39,33 @@ bots:
         - '"x" in query && query["x"] == "A"'
 
   - import: (data)/clients/x-firefox-ai.yaml
+
+  # A page under /lore/ is public-inbox's, and public-inbox answers one
+  # request at a time in each of its workers. Some crawlers run a real
+  # browser, solve the challenge, and ask for every page under /lore/ from
+  # an address of its own, so each page costs such a crawler one challenge.
+  # The challenge for a browser is harder here than on the rest of the
+  # site. Every step of difficulty is 16 times the work. In ten tries a
+  # desktop browser took 3 seconds for difficulty 5 at the median and 35
+  # seconds at worst, so difficulty 6 would take a visitor minutes.
+  #
+  # Anubis accepts a solved challenge only under the rule that set the
+  # challenge, so a visitor who goes from the pages of the site to /lore/
+  # solves this challenge even after solving the one of the site, and the
+  # other way around.
+  #
+  # A program that names itself is not a browser to this rule and passes
+  # as everywhere else, and a feed under /lore/ matched the rule for
+  # feeds before this rule.
+  - name: lore-browser
+    action: CHALLENGE
+    expression:
+      all:
+        - path.startsWith("/lore/")
+        - userAgent.matches("Mozilla|Opera")
+    challenge:
+      algorithm: fast
+      difficulty: 5
 
   # Every client that calls itself a browser weighs enough for a challenge.
   - name: generic-browser

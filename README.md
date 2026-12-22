@@ -157,8 +157,11 @@ which walks a range of numbers given in `/etc/nixlore/backfill.env`.
 
 On the server [Anubis] stands in front of the site, as it does at
 lore.kernel.org. A client that calls itself a browser solves a challenge in
-JavaScript once a week. Programs that name themselves pass without one, and
-so does every request for a feed.
+JavaScript once a week. The challenge for public-inbox's own pages under
+`/lore/` is a harder one and takes a browser some seconds, because crawlers
+that solve a challenge for every page ask for those pages. Programs that
+name themselves pass without a challenge, and so does every request for a
+feed.
 
 ## Development
 
