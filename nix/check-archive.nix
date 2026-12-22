@@ -67,7 +67,10 @@ pkgs.runCommand "nixlore-archive-check"
 
     nixlore-inbox serve "$state" ${loreListen} &
     nixlore-inbox web "$state" ${siteListen} ${loreListen} &
-    nixlore-inbox guard "$state" 127.0.0.1:8080 ${siteListen} &
+
+    # What Anubis logs goes to the log of the build and to a file, for
+    # the check of what Anubis logs.
+    nixlore-inbox guard "$state" 127.0.0.1:8080 ${siteListen} 2> >(tee "$PWD/guard.log" >&2) &
 
     # The three servers must answer before the first question.
     for address in ${loreListen}/nixpkgs/ ${siteListen}/static/style.css 127.0.0.1:8080/static/style.css; do
@@ -226,6 +229,15 @@ pkgs.runCommand "nixlore-archive-check"
       exit 1
     fi
     echo "ok: the watcher finds nothing wrong"
+
+    # Anubis logs what goes wrong and not every challenge. A crawler
+    # asks for tens of pages a second, and a line for each challenge
+    # pushes everything else out of the journal of the machine.
+    if holds 'new challenge issued' < "$PWD/guard.log"; then
+      echo "FAIL: Anubis logs every challenge" >&2
+      exit 1
+    fi
+    echo "ok: Anubis does not log every challenge"
 
     # The probe passes while public-inbox answers, and fails on an
     # address where no server listens. The failure is what makes systemd

@@ -80,6 +80,12 @@ let
   # written as hexadecimal digits.
   guardKeyBytes = 32;
 
+  # What Anubis logs: warnings and errors. At the level below, Anubis
+  # logs a line for every challenge and every refused request, and
+  # crawlers make tens of requests a second, which left the journal of the
+  # machine room for half a day.
+  guardLogLevel = "WARN";
+
   # The status curl exits with when the time of --max-time is over.
   curlTimedOut = 28;
 in
@@ -392,7 +398,8 @@ pkgs.writeShellApplication {
         exec anubis -bind "$3" -target "http://$4" \
           -policy-fname ${../deploy/anubis-policy.yaml} \
           -ed25519-private-key-hex-file "$state/guard.key" \
-          -metrics-bind-network unix -metrics-bind "$state/guard-metrics.sock"
+          -metrics-bind-network unix -metrics-bind "$state/guard-metrics.sock" \
+          -slog-level ${guardLogLevel}
         ;;
 
       *)
